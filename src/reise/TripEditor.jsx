@@ -1,16 +1,19 @@
 import { Fragment, useEffect, useMemo, useState } from "react";
 import ItemEditor from "./ItemEditor";
 import { findOrCreateProduct } from "./library";
+import { RichTextEditor, RichTextView, sanitizeHtml, textToHtml } from "./RichText";
 import { supabase } from "./supabase";
-import { ConvertedTotal, Icon, LabelTimeline, Modal, Money, PriceTag, StatusBadge, Tag } from "./ui";
+import TripMap from "./TripMap";
+import { ConvertedTotal, ErrorDialog, Icon, LabelTimeline, Modal, Money, OptionImage, PriceTag, StatusBadge, Tag } from "./ui";
 import {
   CONVERT_CURRENCIES, ITEM_COLUMNS, PRODUCT_COLUMNS, TRACKS, TRIP_STATUS,
-  continuingStays, formatDay, formatMoney, formatNight, formatShort, endsNextDay, customIcons, isIncluded, itemTotal, labelRuns, nightNumber, paymentText, inDayProgram, routeText, selectedOption, showPayment,
+  continuingStays, formatDay, formatMoney, formatNight, formatShort, endsNextDay, customIcons, hasAlternatives, inTotal, isExtra, placeBefore, itemTotal, labelRuns, nightNumber, optionLetter, paymentText, inDayProgram, routeText, selectedOption, showPayment,
   pick, slugify, sortItems, tripDays, tripUrl,
 } from "./util";
 
 const RESET_RESPONSE = { guest_status: "pending", guest_comment: "", guest_option: "" };
-const NOT_OPTIONAL = { optional: false, options: [], guest_status: "pending", guest_option: "" };
+// Valgmulighetene beholdes og blir alternativer (A, B, C); gjestens valg nullstilles.
+const NOT_OPTIONAL = { optional: false, guest_status: "pending", guest_option: "" };
 
 const META_FIELDS = [
   "title", "client_name", "code", "start_date", "end_date", "intro", "admin_notes", "status", "currency",
@@ -27,6 +30,8 @@ export default function TripEditor({ id, onBack }) {
   const [dragId, setDragId] = useState(null);
   const [dropTarget, setDropTarget] = useState(null);
   const [copied, setCopied] = useState(false);
+  const [showMap, setShowMap] = useState(false);
+  const [adminTab, setAdminTab] = useState("timeline");
 
   async function load() {
     const [t, i, p] = await Promise.all([
@@ -79,7 +84,9 @@ export default function TripEditor({ id, onBack }) {
     if (error) {
       setError(error.message);
       load();
+      return false;
     }
+    return true;
   }
 
   async function insertItem(row) {
@@ -111,21 +118,36 @@ export default function TripEditor({ id, onBack }) {
       if (editing.optional && !form.optional) Object.assign(patch, NOT_OPTIONAL);
       // Uten «be om bekreftelse» skal et tidligere svar ikke lenger gjelde.
       if (editing.ask_guest && !form.ask_guest && !form.optional) Object.assign(patch, RESET_RESPONSE);
-      await patchItem(form.id, patch);
-    } else {
-      await insertItem(form);
+      // Skjemaet holdes åpent hvis lagringen feiler, så ingenting går tapt.
+      if (!(await patchItem(form.id, patch))) return;
+    } else if (!(await insertItem(form))) {
+      return;
     }
     setEditing(null);
   }
 
+  /** Ny transport starter der man er: forrige aktivitet eller natten før. */
+  function withPreviousPlace(target) {
+    if (target.track !== "transport" || target.prefill?.from_place) return target.prefill;
+    const prev = placeBefore(items, { date: target.date });
+    if (!prev) return target.prefill;
+    return {
+      ...target.prefill,
+      from_place: prev.text,
+      geo: { ...target.prefill?.geo, ...(prev.point && { from_place: prev.point }) },
+    };
+  }
+
   function addFromProduct(p, target) {
     setPicking(null);
+    const prefill = withPreviousPlace(target);
     insertItem({
       ...pick(p, PRODUCT_COLUMNS),
       product_id: p.id,
       date: target.date,
       nights: p.track === "stay" ? 1 : null,
-      ...target.prefill,
+      ...prefill,
+      geo: { ...p.geo, ...prefill?.geo },
     });
   }
 
@@ -147,6 +169,10 @@ export default function TripEditor({ id, onBack }) {
         time: a.end_time || a.time || "",
         from_place: a.location || "",
         to_place: b?.location || "",
+        geo: {
+          ...(a.geo?.location && { from_place: a.geo.location }),
+          ...(b?.geo?.location && { to_place: b.geo.location }),
+        },
       },
     });
   }
@@ -336,10 +362,10 @@ export default function TripEditor({ id, onBack }) {
   const allLabels = [...new Set(Object.values(trip.day_labels || {}).flat())].sort((a, b) =>
     a.localeCompare(b, "nb")
   );
-  const asked = items.filter((i) => i.ask_guest && !i.optional);
+  const asked = items.filter((i) => i.ask_guest && !isExtra(i));
   const answered = asked.filter((i) => i.guest_status !== "pending");
-  const extras = items.filter((i) => i.optional && i.guest_status === "accepted");
-  const total = items.filter(isIncluded).reduce((s, i) => s + itemTotal(i), 0);
+  const extras = items.filter((i) => i.optional && i.guest_status === "accepted" && (isExtra(i) || selectedOption(i)));
+  const total = items.filter(inTotal).reduce((s, i) => s + itemTotal(i), 0);
   const link = tripUrl(trip.code);
 
   return (
@@ -347,7 +373,7 @@ export default function TripEditor({ id, onBack }) {
       <button className="r-btn r-btn-ghost r-back" onClick={onBack}>
         ← Alle reiser
       </button>
-      {error && <p className="r-error">{error}</p>}
+      {error && <ErrorDialog message={error} onClose={() => setError("")} />}
 
       <div className="r-editor-top">
         <form className="r-form r-card" onSubmit={saveMeta}>
@@ -431,6 +457,8 @@ export default function TripEditor({ id, onBack }) {
             </a>
           </div>
 
+          <Editors tripId={id} onError={setError} />
+
           <h2>Svar fra gjesten</h2>
           <p>
             {answered.length} av {asked.length} punkter besvart
@@ -455,19 +483,49 @@ export default function TripEditor({ id, onBack }) {
         </aside>
       </div>
 
-      <DayLabelPanel
-        days={days}
-        labels={allLabels}
-        runs={labelRuns(trip, items)}
-        onAdd={(range, label) => addLabel(range, label)}
-        onRemove={(range, label) => removeLabel(range, label)}
-      />
+      <nav className="r-tabs r-trip-tabs" role="tablist">
+        {[["timeline", "Tidslinje"], ["labels", "Byer og kategorier"], ["info", "Generell info"]].map(([k, label]) => (
+          <button key={k} role="tab" aria-selected={adminTab === k} onClick={() => setAdminTab(k)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      {adminTab === "labels" && (
+        <div className="r-card">
+        <DayLabelPanel
+          days={days}
+          labels={allLabels}
+          runs={labelRuns(trip, items)}
+          onAdd={(range, label) => addLabel(range, label)}
+          onRemove={(range, label) => removeLabel(range, label)}
+        />
+        </div>
+      )}
+      {adminTab === "info" && (
+        <div className="r-card">
+        <InfoEditor
+          value={trip.info || []}
+          onSave={async (info) => {
+            const { error } = await supabase.from("trips").update({ info }).eq("id", id);
+            if (error) {
+              setError(error.message);
+              return false;
+            }
+            setTrip((t) => ({ ...t, info }));
+            return true;
+          }}
+        />
+        </div>
+      )}
+
       <datalist id="r-day-labels">
         {allLabels.map((l) => (
           <option key={l} value={l} />
         ))}
       </datalist>
 
+      {adminTab === "timeline" && (
+      <>
       <div className="r-timeline">
         {days.length === 0 && (
           <p className="r-muted r-tl-empty">Sett fra- og til-dato for å få dager i tidslinjen.</p>
@@ -534,13 +592,26 @@ export default function TripEditor({ id, onBack }) {
         </div>
       </div>
 
+      <div className="r-card r-map-card">
+        <div className="r-labels-head">
+          <h2>Reisekart</h2>
+          <button className="r-linkbtn" aria-expanded={showMap} onClick={() => setShowMap((o) => !o)}>
+            {showMap ? "Skjul" : "Vis kart og rute"}
+          </button>
+        </div>
+        {showMap && <TripMap trip={trip} items={items} onEdit={setEditing} />}
+      </div>
+
+      </>
+      )}
+
       {picking && (
         <ProductPicker
           products={products}
           target={picking}
           onPick={(p) => addFromProduct(p, picking)}
           onBlank={() => {
-            setEditing({ track: picking.track, date: picking.date, ...picking.prefill });
+            setEditing({ track: picking.track, date: picking.date, ...withPreviousPlace(picking) });
             setPicking(null);
           }}
           onClose={() => setPicking(null)}
@@ -551,6 +622,7 @@ export default function TripEditor({ id, onBack }) {
           value={editing}
           mode="item"
           customIcons={customIcons(products, items)}
+          previousPlace={placeBefore(items, editing)}
           onSave={saveItem}
           onCancel={() => setEditing(null)}
           onAddAddon={(item) =>
@@ -569,9 +641,18 @@ function ItemCard({
 }) {
   const responded = item.guest_status !== "pending";
   const option = selectedOption(item);
+  const alternatives = hasAlternatives(item);
+  const meta = [
+    !isAddon && item.track === "stay" && `${item.nights || 1} ${item.nights > 1 ? "netter" : "natt"}`,
+    item.track !== "stay" && routeText(item),
+    item.links?.length > 0 && `${item.links.length} lenke${item.links.length > 1 ? "r" : ""}`,
+    item.booking_confirmation &&
+      (item.booking_url ? "Bekreftelse lastet opp" : <span className="r-missing">Mangler bookingbekreftelse</span>),
+    item.final_on_accept && "🔒 Låst etter godkjenning",
+  ].filter(Boolean);
   return (
     <div
-      className={`r-item${isAddon ? " r-item-addon" : ""}${item.track === "transport" ? " r-item-transport" : ""}${item.optional ? " r-item-optional" : ""}${
+      className={`r-item${isAddon ? " r-item-addon" : ""}${item.track === "transport" ? " r-item-transport" : ""}${isExtra(item) ? " r-item-optional" : ""}${
         item.guest_status === "declined" ? " r-item-off" : ""
       }`}
       draggable={!isAddon}
@@ -597,9 +678,9 @@ function ItemCard({
       </div>
       <div className="r-item-body">
       <button className="r-item-main" onClick={onEdit}>
+        {item.image_url && <img className="r-thumb" src={item.image_url} alt="" loading="lazy" />}
         <span className="r-item-head">
           <span className="r-item-title">
-            {item.image_url && <img className="r-thumb" src={item.image_url} alt="" loading="lazy" />}
             {isAddon && <span className="r-addon-mark">Tillegg</span>}
             <Icon value={item.icon} />
             {item.title}
@@ -611,15 +692,17 @@ function ItemCard({
             <PriceTag item={item} currency={currency} className="r-item-price" />
           </span>
         </span>
-        <span className="r-muted">
-          {[
-            !isAddon && item.track === "stay" && `${item.nights || 1} ${item.nights > 1 ? "netter" : "natt"}`,
-            item.track === "transport" && routeText(item),
-            item.links?.length > 0 && `${item.links.length} lenke${item.links.length > 1 ? "r" : ""}`,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </span>
+        {/* Rett under tittelen, ved siden av bildet. */}
+        {meta.length > 0 && (
+          <span className="r-item-meta">
+            {meta.map((m, n) => (
+              <Fragment key={n}>
+                {n > 0 && " · "}
+                {m}
+              </Fragment>
+            ))}
+          </span>
+        )}
         {item.description && <span className="r-desc">{item.description}</span>}
       </button>
       {item.ask_guest || responded ? (
@@ -630,21 +713,26 @@ function ItemCard({
             <button className="r-linkbtn" onClick={onResetResponse}>
               {item.guest_status !== "accepted"
                 ? "Nullstill svar"
-                : item.optional ? "Trekk tilbake valget" : "Trekk tilbake godkjenning"}
+                : isExtra(item) ? "Trekk tilbake valget" : "Trekk tilbake godkjenning"}
             </button>
           )}
         </div>
       ) : null}
-      {item.optional && item.options?.length > 0 ? (
+      {item.options?.length > 0 ? (
         // Valgmulighetene vises som gjesten ser dem, med gjestens valg markert.
         <div className="g-options r-options">
-          {item.options.map((o) => (
-            <div key={o.id} className={`g-option${option?.id === o.id ? " g-option-selected" : ""}`}>
-              {o.image_url && <img src={o.image_url} alt="" loading="lazy" />}
+          {item.options.map((o, idx) => (
+            <div
+              key={o.id}
+              className={`g-option${option?.id === o.id ? " g-option-selected" : ""}`}
+            >
+              {o.image_url && <OptionImage src={o.image_url} />}
               <div className="g-option-body">
                 <div className="g-item-head">
                   <strong>
                     {option?.id === o.id && "✓ "}
+                    {alternatives && `${optionLetter(idx)}: `}
+                    <Icon value={o.icon} />
                     {o.title}
                   </strong>
                   {o.price !== null && o.price !== "" && (
@@ -663,6 +751,176 @@ function ItemCard({
       )}
       {item.guest_comment && <p className="r-comment">«{item.guest_comment}»</p>}
       </div>
+    </div>
+  );
+}
+
+/**
+ * Generell info til gjesten: seksjoner med overskrift og rik tekst (egen fane hos gjesten).
+ * Seksjonene vises slik gjesten ser dem; én kan redigeres om gangen, og lagres med en gang.
+ */
+function InfoEditor({ value, onSave }) {
+  const [editing, setEditing] = useState(null); // { id, title, html, isNew }
+  const [saving, setSaving] = useState(false);
+  const busy = saving || !!editing;
+
+  async function persist(list) {
+    setSaving(true);
+    const ok = await onSave(list);
+    setSaving(false);
+    return ok;
+  }
+
+  async function saveEdit() {
+    const section = { id: editing.id, title: editing.title.trim(), html: sanitizeHtml(editing.html) };
+    const list = editing.isNew
+      ? [...value, section]
+      : value.map((s) => (s.id === section.id ? section : s));
+    if (await persist(list)) setEditing(null);
+  }
+
+  function move(idx, step) {
+    const list = [...value];
+    [list[idx], list[idx + step]] = [list[idx + step], list[idx]];
+    persist(list);
+  }
+
+  function remove(section) {
+    if (!confirm(`Slette «${section.title || "seksjonen"}»?`)) return;
+    persist(value.filter((s) => s.id !== section.id));
+  }
+
+  const form = (
+    <div className="r-form r-info-edit">
+      <label>
+        Overskrift
+        <input value={editing?.title ?? ""} autoFocus onChange={(e) => setEditing((ed) => ({ ...ed, title: e.target.value }))} />
+      </label>
+      <RichTextEditor key={editing?.id} value={editing?.html} onChange={(html) => setEditing((ed) => ({ ...ed, html }))} />
+      <div className="r-actions">
+        <button type="button" className="r-btn" onClick={() => setEditing(null)}>
+          Avbryt
+        </button>
+        <button type="button" className="r-btn r-btn-primary" disabled={saving} onClick={saveEdit}>
+          {saving ? "Lagrer…" : "Lagre"}
+        </button>
+      </div>
+    </div>
+  );
+
+  return (
+    <div className="r-labels r-info-admin">
+      <p className="r-muted r-small r-flush">
+        Vises i fanen «Generell info» for gjesten, f.eks. visum, vaksiner, pakkeliste og kontaktinfo.
+      </p>
+      {value.map((s, i) =>
+        editing?.id === s.id ? (
+          <Fragment key={s.id}>{form}</Fragment>
+        ) : (
+          <article key={s.id} className="g-info-section r-info-section">
+            <div className="r-info-tools">
+              <span className="r-day-move">
+                <button title="Flytt opp" aria-label="Flytt opp" disabled={busy || i === 0} onClick={() => move(i, -1)}>↑</button>
+                <button title="Flytt ned" aria-label="Flytt ned" disabled={busy || i === value.length - 1} onClick={() => move(i, 1)}>↓</button>
+              </span>
+              <button
+                className="r-btn r-btn-small"
+                disabled={busy}
+                onClick={() => setEditing({ id: s.id, title: s.title || "", html: s.html ?? textToHtml(s.text) })}
+              >
+                Rediger
+              </button>
+              <button className="r-btn r-btn-small r-btn-ghost" disabled={busy} onClick={() => remove(s)}>
+                Slett
+              </button>
+            </div>
+            {s.title && <h2>{s.title}</h2>}
+            <RichTextView html={s.html ?? textToHtml(s.text)} />
+          </article>
+        )
+      )}
+      {editing?.isNew && form}
+      {!editing && (
+        <div className="r-row">
+          <button
+            type="button"
+            className="r-btn r-btn-small"
+            disabled={saving}
+            onClick={() => setEditing({ id: crypto.randomUUID().slice(0, 8), title: "", html: "", isNew: true })}
+          >
+            + Legg til seksjon
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Andre admin-brukere som kan redigere denne reisen (de logger inn på /reise med e-posten). */
+function Editors({ tripId, onError }) {
+  const [list, setList] = useState(null);
+  const [email, setEmail] = useState("");
+
+  useEffect(() => {
+    supabase
+      .from("trip_editors")
+      .select("email")
+      .eq("trip_id", tripId)
+      .order("added_at")
+      .then(({ data, error }) => {
+        if (error) onError(error.message);
+        setList((data ?? []).map((r) => r.email));
+      });
+  }, [tripId]);
+
+  async function add(e) {
+    e.preventDefault();
+    const value = email.trim().toLowerCase();
+    if (!value || list.includes(value)) return setEmail("");
+    const { error } = await supabase.from("trip_editors").insert({ trip_id: tripId, email: value });
+    if (error) return onError(error.message);
+    setList((l) => [...l, value]);
+    setEmail("");
+  }
+
+  async function remove(value) {
+    if (!confirm(`Fjerne tilgangen for ${value}?`)) return;
+    const { error } = await supabase.from("trip_editors").delete().eq("trip_id", tripId).eq("email", value);
+    if (error) return onError(error.message);
+    setList((l) => l.filter((x) => x !== value));
+  }
+
+  if (!list) return null;
+  return (
+    <div className="r-editors">
+      <h2>Del med andre admin</h2>
+      {list.length > 0 && (
+        <ul className="r-editors-list">
+          {list.map((e) => (
+            <li key={e}>
+              <span>{e}</span>
+              <button className="r-btn r-btn-ghost r-btn-small" aria-label={`Fjern ${e}`} onClick={() => remove(e)}>
+                ✕
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <form className="r-row" onSubmit={add}>
+        <input
+          className="r-grow"
+          type="email"
+          placeholder="E-post"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+        />
+        <button className="r-btn r-btn-small" disabled={!email.trim()}>
+          Legg til
+        </button>
+      </form>
+      <p className="r-muted r-small r-flush">
+        De kan redigere reisen og logger inn på <code>/reise</code> med e-posten (passord eller innloggingslenke).
+      </p>
     </div>
   );
 }
@@ -745,7 +1003,6 @@ function ProductPicker({ products, target, onPick, onBlank, onClose }) {
 }
 
 function DayLabelPanel({ days, labels, runs, onAdd, onRemove }) {
-  const [open, setOpen] = useState(false);
   const [label, setLabel] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -759,13 +1016,7 @@ function DayLabelPanel({ days, labels, runs, onAdd, onRemove }) {
   }
 
   return (
-    <div className="r-card r-labels">
-      <div className="r-labels-head">
-        <h2>Byer og kategorier</h2>
-        <button className="r-linkbtn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
-          {open ? "Skjul" : "Tilordne for en periode…"}
-        </button>
-      </div>
+    <div className="r-labels">
       {runs.some((r) => r.labels.length) ? (
         <LabelTimeline runs={runs} />
       ) : (
@@ -773,7 +1024,7 @@ function DayLabelPanel({ days, labels, runs, onAdd, onRemove }) {
           Ingen byer eller kategorier ennå. Bruk + ved datoene i planen, eller tilordne for en periode.
         </p>
       )}
-      {open && (
+      {(
           <form
             className="r-row"
             onSubmit={(e) => {

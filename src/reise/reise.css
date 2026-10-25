@@ -280,8 +280,11 @@ textarea { resize: vertical; }
 .g-st-question .g-status { color: var(--warn); }
 .g-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
 .g-btn[aria-pressed="true"] { border-color: var(--text); font-weight: 500; }
-.g-btn-yes[aria-pressed="true"] { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
-.g-btn-no[aria-pressed="true"] { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
+/* Grønn for å si ja (Godkjenn/Velg), rød for Avvis; fylt farge når valgt. */
+.g-btn-yes { background: var(--ok-bg); color: var(--ok); border-color: var(--ok); }
+.g-btn-no { background: var(--bad-bg); color: var(--bad); border-color: var(--bad); }
+.g-btn-yes[aria-pressed="true"] { background: var(--ok); color: var(--surface); border-color: var(--ok); }
+.g-btn-no[aria-pressed="true"] { background: var(--bad); color: var(--surface); border-color: var(--bad); }
 .g-respond .g-btn-small { justify-self: start; }
 
 .g-summary {
@@ -411,20 +414,29 @@ textarea { resize: vertical; }
 
 .g-options { display: grid; gap: 10px; }
 .g-option {
-  display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; border: 1px solid var(--border);
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; border: 1px solid var(--border);
   border-radius: 8px; overflow: hidden; background: var(--surface);
 }
 .g-option:not(:has(img)) { grid-template-columns: 1fr; }
-.g-option img { width: 100%; height: 100%; min-height: 100px; object-fit: cover; }
-.g-option-body { display: grid; gap: 6px; padding: 10px 12px 12px 0; align-content: start; }
-.g-option:not(:has(img)) .g-option-body { padding-left: 12px; }
+/* Bildet til høyre i boksen, med sin egen form (ikke beskåret) og begrenset høyde. */
+/*
+ * Bildet fyller hele høyden på boksen. Bredden følger bildets form ved 120 px høyde (maks 200 px),
+ * så det beskjæres bare litt i sidene når teksten gjør boksen høyere.
+ */
+.g-option img {
+  order: 1; align-self: stretch; width: min(200px, calc(120px * var(--ratio, 1.5)));
+  height: 100%; min-height: 120px; max-height: none; object-fit: cover; margin: 0;
+}
+.g-option-body { display: grid; gap: 6px; padding: 10px 0 12px 12px; align-content: start; }
+.g-option:not(:has(img)) .g-option-body { padding-right: 12px; }
 .g-option-body .g-btn { justify-self: start; }
+.g-option-body > strong { font-weight: 500; }
+.g-option-side { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .g-option-selected { border-color: var(--ok); box-shadow: 0 0 0 1px var(--ok); }
-.g-to-summary { margin-top: 12px; }
 @media (max-width: 560px) {
   .g-option { grid-template-columns: 1fr; }
-  .g-option img { aspect-ratio: 16 / 9; height: auto; }
-  .g-option-body { padding-left: 12px; }
+  .g-option img { order: 0; width: auto; max-width: 100%; height: auto; min-height: 0; max-height: 200px; justify-self: start; }
+  .g-option-body { padding-right: 12px; }
 }
 
 /* ---------- Tillegg under et arrangement ---------- */
@@ -515,7 +527,7 @@ textarea { resize: vertical; }
   margin: 0; padding: 8px 12px; border-radius: 8px; background: var(--night-soft); color: var(--text);
 }
 .g-tl-night ~ .g-tl-entry .g-staying::before { content: none; }
-.g-tl-empty { margin: 0; }
+.g-tl-empty { margin: 0 0 14px; font-style: italic; }
 @media (max-width: 560px) {
   .g-tl { padding-left: 26px; }
   .g-tl::before { left: 7px; }
@@ -539,11 +551,11 @@ textarea { resize: vertical; }
 
 /* Valgmuligheter i planen (admin) – samme kort som gjesten ser, litt mindre. */
 .r-options { gap: 6px; }
-.r-options .g-option { grid-template-columns: 64px minmax(0, 1fr); gap: 10px; cursor: pointer; }
+.r-options .g-option { grid-template-columns: minmax(0, 1fr) auto; gap: 10px; cursor: pointer; }
 .r-options .g-option:not(:has(img)) { grid-template-columns: 1fr; }
-.r-options .g-option img { min-height: 56px; }
-.r-options .g-option-body { padding: 6px 10px 8px 0; gap: 2px; }
-.r-options .g-option:not(:has(img)) .g-option-body { padding-left: 10px; }
+.r-options .g-option img { width: min(96px, calc(56px * var(--ratio, 1.5))); min-height: 56px; }
+.r-options .g-option-body { padding: 6px 0 8px 10px; gap: 2px; }
+.r-options .g-option:not(:has(img)) .g-option-body { padding-right: 10px; }
 .r-options .g-item-head { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; }
 .r-options .g-price { font-size: 12px; }
 .r-options .g-desc { font-size: 12px; color: var(--muted); }
@@ -554,10 +566,10 @@ textarea { resize: vertical; }
 .g-tl-header { display: none; }
 @media (min-width: 761px) {
   .g-tl-header {
-    display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 20px; margin-bottom: -6px;
+    display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); gap: 20px; margin-bottom: -6px;
     font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); text-align: right;
   }
-  .g-tl-entry { display: grid; grid-template-columns: minmax(0, 1fr) 190px; gap: 20px; align-items: stretch; }
+  .g-tl-entry { display: grid; grid-template-columns: minmax(0, 1fr) var(--side-w); gap: 20px; align-items: stretch; }
   .g-tl-side {
     display: grid; justify-items: end; align-content: start; gap: 8px; padding: 12px 14px; text-align: right;
     background: transparent; border: 0;
@@ -607,19 +619,23 @@ textarea { resize: vertical; }
 .g-tl-toggle[aria-expanded="false"] .g-tl-chevron { transform: rotate(-45deg); margin-bottom: 0; }
 .g-tl-collapsed { list-style: none; margin: 0; padding: 0; display: grid; gap: 4px; font-size: 14px; }
 .g-tl-collapsed .r-icon { margin-right: 6px; }
-.g-tl-collapsed-time { color: var(--accent); font-variant-numeric: tabular-nums; margin-right: 8px; }
+/* Egen kolonne for tid, lik for alle dager. */
+.g-tl-collapsed li { display: grid; grid-template-columns: 9em minmax(0, 1fr); gap: 10px; align-items: baseline; }
+.g-tl-collapsed li.g-tl-empty { display: block; padding-left: calc(9em + 10px); }
+.g-tl-collapsed-time { color: var(--accent); font-variant-numeric: tabular-nums; font-size: 13px; }
+.g-tl-collapsed-link { justify-self: start; }
 
 /* ---------- Mobil: kun det praktiske for reiseplanen ---------- */
 
 @media (max-width: 760px) {
   /* Ingen priser, betaling, svar eller oppsummering – det gjøres på PC. */
   .g-page .r-item-right, .g-page .g-price, .g-page .r-pay, .g-tl-side, .g-tl-header,
-  .g-respond, .g-to-summary, .g-tabs [data-tab="summary"] { display: none !important; }
+  .g-respond, .g-tabs [data-tab="summary"] { display: none !important; }
   /* Vis bare tillegg som faktisk er valgt. */
-  .g-nested:not(.g-st-accepted),
-  .g-tl-entry:has(> .g-optional:not(.g-st-accepted)) { display: none; }
-  .g-addons:not(:has(.g-st-accepted)) { display: none; }
-  .g-addons-label { display: none; }
+  /* Bare det gjesten har avvist skjules. */
+  .g-nested.g-st-declined,
+  .g-tl-entry:has(> .g-st-declined) { display: none; }
+  .g-addons:not(:has(.g-nested:not(.g-st-declined))) { display: none; }
 
   .g-hero { padding: 24px 0 16px; }
   .g-hero h1 { font-size: 28px; }
@@ -775,8 +791,419 @@ img.r-icon-img { padding: 0; object-fit: cover; width: 1.8em; height: 1.8em; }
   .g-tl-entry > .g-item > .g-img { border-radius: var(--radius) var(--radius) 0 0; }
   .g-tl-entry .g-nested > .g-img { border-radius: 0 8px 0 0; }
   .g-tl-entry .g-nested, .g-tl-entry .g-option { position: relative; }
-  .g-tl-entry .g-nested > .g-item-head .r-item-right { position: absolute; top: 12px; right: -228px; }
-  .g-tl-entry > .g-item > .g-respond .g-option .g-price { position: absolute; top: 10px; right: -228px; }
-  .g-tl-entry .g-nested .g-option .g-price { position: absolute; top: 10px; right: -243px; }
+  .g-tl-entry .g-nested > .g-item-head .r-item-right { position: absolute; top: 12px; right: calc(-1 * (var(--side-w) + 38px)); }
+  /* Pris og «Velg» for tilleggsvalg står i kolonnen, på høyde med valget. */
+  .g-tl-entry .g-option { overflow: visible; }
+  .g-tl-entry .g-option > img { border-radius: 0 7px 7px 0; }
+  .g-tl-entry > .g-item > .g-respond .g-option .g-option-side,
+  .g-tl-entry .g-nested .g-option .g-option-side {
+    position: absolute; top: 10px; display: grid; justify-items: end; gap: 6px; width: var(--side-w);
+  }
+  .g-tl-entry > .g-item > .g-respond .g-option .g-option-side { right: calc(-1 * (var(--side-w) + 38px)); }
+  .g-tl-entry .g-nested .g-option .g-option-side { right: calc(-1 * (var(--side-w) + 53px)); }
+  .g-tl.is-review .g-tl-entry .g-respond .g-option { min-height: 72px; }
+  /* Plass til knappene i boksen ved hvert tillegg, så boksene ikke overlapper. */
+  .g-tl.is-review .g-tl-entry .g-nested.g-optional { min-height: 130px; }
+}
+
+/*
+ * Pris- og betalingsinfo i en boks i kolonnen, med en linje fra kortet den hører til.
+ * Linjene er like lange som avstanden fra kortets kant til kolonnen (se avstandene over).
+ */
+@media (min-width: 761px) {
+  .g-tl-side,
+  .g-tl-entry .g-nested > .g-item-head .r-item-right,
+  .g-tl-entry > .g-item > .g-respond .g-option .g-option-side,
+  .g-tl-entry .g-nested .g-option .g-option-side {
+    box-sizing: border-box; background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  }
+  .g-tl-side { position: relative; align-self: start; padding: 10px 12px; }
+  .g-tl-entry .g-nested > .g-item-head .r-item-right {
+    width: var(--side-w); display: grid; justify-items: end; gap: 6px; padding: 8px 12px;
+  }
+  .g-tl-entry > .g-item > .g-respond .g-option .g-option-side,
+  .g-tl-entry .g-nested .g-option .g-option-side { padding: 8px 12px; }
+  .g-tl-side::before,
+  .g-tl-entry .g-nested > .g-item-head .r-item-right::before,
+  .g-tl-entry .g-option .g-option-side::before {
+    content: ""; position: absolute; top: 18px; right: 100%; border-top: 1px solid var(--border);
+  }
+  .g-tl-side::before { width: 21px; top: 22px; }
+  .g-tl-entry .g-nested > .g-item-head .r-item-right::before,
+  .g-tl-entry > .g-item > .g-respond .g-option .g-option-side::before { width: 39px; }
+  .g-tl-entry .g-nested .g-option .g-option-side::before { width: 54px; }
+  /* Linjen og boksen markeres når man holder over kortet. */
+  .g-tl-entry:hover > .g-tl-side, .g-tl-entry:hover > .g-tl-side::before { border-color: var(--muted); }
 }
 .g-transfer-desc { font-size: 14px; white-space: pre-wrap; margin-top: 4px; }
+
+/* ---------- Gjennomgang (gjest) ---------- */
+
+.g-tl { --side-w: 190px; }
+.g-tl.is-review { --side-w: 260px; }
+.g-switches { display: flex; flex-wrap: wrap; gap: 10px 24px; align-items: center; }
+.g-switches .g-switch { margin-bottom: 0; }
+.g-switches + .g-tl { margin-top: 12px; }
+.g-controls { display: grid; gap: 8px; }
+.g-controls-compact { width: 100%; justify-items: end; margin-top: 2px; }
+.g-controls-compact .g-buttons { justify-content: flex-end; }
+.g-controls-compact textarea { width: 100%; font: inherit; font-size: 13px; }
+.g-controls .g-status { margin: 0; font-size: 13px; font-weight: 500; }
+.g-controls.g-st-accepted .g-status { color: var(--ok); }
+.g-controls.g-st-declined .g-status { color: var(--bad); }
+.g-controls.g-st-question .g-status { color: var(--warn); }
+.g-linkbtn {
+  font: inherit; font-size: 13px; background: none; border: 0; padding: 0; cursor: pointer;
+  color: var(--muted); text-decoration: underline; text-underline-offset: 3px;
+}
+.g-linkbtn:hover { color: var(--text); }
+.g-page textarea {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; resize: vertical;
+}
+@media (max-width: 760px) {
+  .g-switch-review, .g-controls { display: none !important; }
+}
+
+/* ---------- Filter (gjest) ---------- */
+
+.g-filter { position: relative; }
+.g-filter-btn { display: inline-flex; align-items: center; gap: 6px; }
+.g-filter-btn.is-active { border-color: var(--accent); color: var(--accent); }
+.g-filter-menu {
+  position: absolute; top: calc(100% + 6px); left: 0; z-index: 6; min-width: 200px;
+  display: grid; gap: 8px; padding: 12px 14px; font-size: 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.12);
+}
+.g-filter-menu label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.g-filter-menu .g-linkbtn { justify-self: start; }
+
+/* ---------- Alternativer A, B, C ---------- */
+
+.g-alternatives { display: grid; gap: 8px; }
+.g-options-alt { grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); align-items: stretch; }
+/*
+ * Alternativene deler rader (subgrid), så bokstav, tittel, rute, pris, beskrivelse og knapp
+ * står på samme høyde i alle boksene uansett innhold. Knappen står nederst til venstre.
+ */
+.g-options-alt .g-option {
+  grid-template-columns: 1fr; grid-row: span 7; grid-template-rows: subgrid; row-gap: 0; padding-bottom: 12px;
+}
+.g-options-alt .g-option > img { grid-row: 2; }
+.g-options-alt .g-option-body { display: contents; }
+/* «Alternativ A» som en egen rad øverst i kortet. */
+.g-options-alt .g-option-letter {
+  grid-row: 1; padding: 8px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+  justify-content: space-between;
+}
+.g-options-alt .g-option-selected .g-option-letter { background: var(--ok-bg); border-bottom-color: var(--ok); }
+.g-options-alt .g-option-body > strong { grid-row: 3; padding: 10px 12px 0; }
+.g-options-alt .g-option-route { grid-row: 4; padding: 8px 12px 0; }
+.g-options-alt .g-option-body > .g-price { grid-row: 5; padding: 4px 12px 0; }
+.g-options-alt .g-option-body > .g-desc { grid-row: 6; padding: 6px 12px 0; }
+.g-options-alt .g-option img {
+  order: 0; justify-self: stretch; width: 100%; max-width: none; max-height: none; margin: 0; border-radius: 0;
+  aspect-ratio: 16 / 9; object-fit: cover;
+}
+.g-options-alt .g-option-body strong { font-weight: 500; }
+.g-options-alt .g-option-body strong .r-icon { margin-right: 8px; }
+.g-options-alt .g-option-choose { grid-row: 7; align-self: end; justify-self: start; margin: 12px 12px 0; }
+.g-option-letter {
+  display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; color: var(--accent);
+  letter-spacing: 0.06em;
+}
+.g-option-letter small { font-weight: 400; color: var(--muted); letter-spacing: 0; }
+.g-option-selected .g-option-letter { color: var(--ok); }
+.r-option-letter {
+  align-self: end; display: grid; place-items: center; width: 34px; height: 36px; border-radius: 8px;
+  background: var(--surface-2); color: var(--accent); font-weight: 600;
+}
+.g-transfer-alts { font-size: 13px; color: var(--accent); }
+.g-transfer-alts.is-chosen { color: var(--ok); }
+@media (min-width: 761px) {
+  /* Prisen blir i kortet når alternativene står side om side. */
+  .g-tl-entry .g-item .g-options-alt .g-option .g-price { position: static; }
+}
+@media (max-width: 760px) {
+  .g-options-alt { grid-template-columns: 1fr; }
+  .g-option-choose { display: none; }
+  /* Når gjesten har valgt, vises bare valget på mobil. */
+  .g-options-alt:has(.g-option-selected) .g-option:not(.g-option-selected) { display: none; }
+}
+
+/* ---------- Adressesøk (admin) ---------- */
+
+.r-place { position: relative; display: grid; gap: 4px; }
+.r-place-list {
+  position: absolute; top: 40px; left: 0; right: 0; z-index: 20; list-style: none; margin: 0; padding: 4px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.15); max-height: 260px; overflow-y: auto;
+}
+.r-place-list li { padding: 8px 10px; border-radius: 6px; cursor: pointer; font-size: 14px; color: var(--text); }
+.r-place-list li strong { font-weight: 500; }
+.r-place-list li[aria-selected="true"] { background: var(--surface-2); }
+.r-place-status { font-size: 12px; color: var(--warn); }
+.r-place-status.is-ok { color: var(--ok); }
+.r-map-card { margin-top: 16px; }
+
+/* ---------- Reisekart ---------- */
+
+.g-map-wrap { display: grid; gap: 16px; align-items: start; }
+.g-map {
+  width: 100%; height: 360px; border-radius: var(--radius); overflow: hidden;
+  border: 1px solid var(--border); background: var(--surface-2);
+}
+.g-map-empty { margin: 0; }
+@media (min-width: 900px) {
+  .g-map-wrap:has(> .g-map) { grid-template-columns: minmax(0, 1fr) 320px; }
+  .g-map-wrap > .g-map-days { grid-column: 1 / -1; }
+  .g-map-wrap > .r-hint { grid-column: 1 / -1; }
+  .g-map { height: min(70vh, 620px); position: sticky; top: 64px; }
+}
+.g-map-pin {
+  display: inline-grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-text); font-size: 12px; font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.g-map-pin.is-stay { background: var(--night-text); color: #fff; }
+.g-map-pin-lg {
+  width: 28px; height: 28px; font-size: 13px; border: 2px solid #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  cursor: pointer;
+}
+.g-map-mode {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%; font-size: 16px;
+  background: #fff; border: 2px solid var(--accent); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
+}
+/* Leaflet: egne markører uten standardboks, og kartet holdes under faner og dialoger. */
+.g-map { position: relative; z-index: 0; isolation: isolate; }
+.g-map-icon { background: none; border: 0; }
+.g-map .leaflet-popup-content { margin: 10px 12px; }
+@media (prefers-color-scheme: dark) {
+  .g-map .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9); }
+}
+.g-map-info { color: #1c1917; font-size: 13px; max-width: 260px; }
+.g-map-info strong { display: block; margin-bottom: 4px; font-size: 14px; }
+.g-map-info ul { margin: 0; padding-left: 16px; display: grid; gap: 2px; }
+
+.g-route, .g-route ol { list-style: none; margin: 0; padding: 0; }
+.g-route { display: grid; gap: 16px; }
+.g-route-day h3 { margin: 0 0 6px; font-size: 14px; font-weight: 500; color: var(--accent); }
+.g-route-day > ol { display: grid; gap: 2px; border-left: 2px solid var(--border); margin-left: 11px; padding-left: 0; }
+.g-route-step {
+  display: grid; grid-template-columns: 24px 5.5em minmax(0, 1fr) auto; gap: 10px; align-items: start;
+  margin-left: -13px; padding: 6px 0;
+}
+.g-route-step.is-leg { padding: 2px 0; }
+.g-route-mode {
+  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font-size: 13px;
+  background: var(--bg); border: 1px solid var(--border);
+}
+.g-route-mode .r-icon { width: auto; height: auto; border: 0; background: none; margin: 0; display: inline; }
+.g-route-main {
+  font: inherit; color: inherit; background: none; border: 0; padding: 0; text-align: left; cursor: pointer;
+  display: grid; gap: 1px; font-size: 14px; min-width: 0;
+}
+.g-route-main:hover .g-route-title { text-decoration: underline; text-underline-offset: 3px; }
+.g-route-main .g-muted { font-size: 13px; }
+.g-route-step.is-leg .g-route-title { font-size: 13px; }
+/* Egen kolonne for tid, lik for alle dager. */
+.g-route-time { color: var(--accent); font-size: 13px; line-height: 1.35; padding-top: 2px; font-variant-numeric: tabular-nums; }
+.g-route-link { font-size: 12px; color: var(--muted); white-space: nowrap; text-underline-offset: 3px; padding-top: 2px; }
+
+/* ---------- Kostnadstabell i oppsummeringen ---------- */
+
+.g-cost-table { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+.g-cost-table th {
+  text-align: left; font-weight: 500; font-size: 11px; text-transform: uppercase; letter-spacing: 0.06em;
+  color: var(--muted); padding: 0 8px 6px 0; border-bottom: 1px solid var(--border);
+}
+.g-cost-table td { padding: 6px 8px 6px 0; vertical-align: top; }
+.g-cost-table tbody tr.is-first td { border-top: 1px solid var(--border); }
+.g-cost-table tbody tr:first-child td { border-top: 0; }
+.g-cost-table .g-num { text-align: right; white-space: nowrap; padding-right: 0; }
+.g-cost-date { white-space: nowrap; color: var(--muted); width: 1%; }
+.g-cost-paid { color: var(--ok); }
+.g-cost-table tfoot td { font-weight: 500; border-top: 1px solid var(--text); padding-top: 8px; }
+
+.g-summary-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.g-currency { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); }
+.g-currency select {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 5px 8px;
+}
+
+/* Gjesten bestiller selv. */
+.r-self { font-size: 11px; color: var(--warn); }
+.r-pricetag.is-self > span:first-child { color: var(--muted); }
+.g-self {
+  margin: 0; justify-self: start; font-size: 13px; color: var(--warn); background: var(--warn-bg);
+  padding: 4px 10px; border-radius: 999px;
+}
+
+/* Tilbakemelding i popup. */
+.g-feedback { display: grid; gap: 12px; }
+.g-feedback textarea { width: 100%; }
+.g-feedback-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.g-comment { margin: 0; font-size: 13px; color: var(--muted); font-style: italic; white-space: pre-wrap; }
+
+/* Uten «Gjennomgang»: ingen kolonne; pris og betaling står i kortene. */
+@media (min-width: 761px) {
+  .g-tl:not(.has-side) .g-tl-header,
+  .g-tl:not(.has-side) .g-tl-side { display: none; }
+  .g-tl:not(.has-side) .g-tl-entry { display: block; }
+  .g-tl:not(.has-side) .g-tl-entry > .g-item > .g-item-head .r-item-right { display: inline-flex; }
+  .g-tl:not(.has-side) .g-tl-entry .g-nested > .g-item-head .r-item-right,
+  .g-tl:not(.has-side) .g-tl-entry .g-option .g-option-side {
+    position: static; width: auto; padding: 0; border: 0; background: none;
+  }
+  .g-tl:not(.has-side) .g-tl-entry .g-nested > .g-item-head .r-item-right { display: inline-flex; }
+  .g-tl:not(.has-side) .g-tl-entry .g-option .g-option-side { display: flex; }
+  .g-tl:not(.has-side) .g-tl-entry .g-nested > .g-item-head .r-item-right::before,
+  .g-tl:not(.has-side) .g-tl-entry .g-option .g-option-side::before { display: none; }
+}
+
+.g-option-side .g-buttons { justify-content: flex-end; gap: 6px; }
+.g-map-address { display: block; margin: -2px 0 6px; color: #57534e; font-size: 12px; }
+
+/* Dag for dag i reisekartet. */
+.g-map-days { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+
+.g-map-day-label { display: grid; min-width: 190px; text-align: center; font-weight: 500; }
+.g-map-day-label small { font-weight: 400; font-size: 12px; color: var(--muted); }
+@media (max-width: 560px) {
+  .g-map-days { justify-content: space-between; }
+  .g-map-day-label { min-width: 0; flex: 1; }
+  .g-map-days .g-linkbtn { width: 100%; text-align: center; }
+}
+.g-transfer-route { font-size: 14px; }
+.g-option-route { font-size: 13px; color: var(--text); margin-top: 4px; }
+/* Tom linje over alternativene: litt mindre luft enn en hel tekstlinje. */
+.g-alternatives > .g-addons-label { line-height: 8px; }
+
+/* Tilleggsvalg som kort, som alternativene A/B: maks to per rad. */
+.g-options-addon { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.g-item .g-options-alt .g-option { overflow: hidden; }
+.g-item .g-options-alt .g-option > img { border-radius: 0; }
+@media (max-width: 760px) {
+  .g-options-addon { grid-template-columns: 1fr; }
+}
+.g-options-alt .g-option > img { height: auto; min-height: 0; align-self: start; }
+
+/* Tilleggsvalg: «Tilleggsvalg»-raden øverst og bildet under, som på alternativene. */
+.g-respond:has(> .g-options-addon) { border-top: 0; padding-top: 16px; }
+.g-transfer-route a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
+.g-transfer-route a:hover { color: var(--accent); }
+
+/* Inkludert / ikke inkludert, og bookingbekreftelse. */
+.g-incl { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 14px; }
+.g-incl li { display: inline-flex; align-items: center; gap: 6px; }
+.g-incl .is-in svg { color: var(--ok); flex-shrink: 0; }
+.g-incl .is-out svg { color: var(--bad); flex-shrink: 0; }
+.g-incl .is-out { color: var(--muted); }
+.g-booking { font-size: 14px; }
+/* En rad i faktalisten over begge kolonnene (f.eks. bookingbekreftelse under stedet). */
+.g-facts .g-facts-full { grid-column: 1 / -1; }
+.g-booking a { color: inherit; font-weight: 500; text-underline-offset: 3px; }
+/* Språkknappen rett ved siden av filteret. */
+.g-switches .g-filter + .g-filter { margin-left: -16px; }
+
+/* Generell info (gjest). */
+.g-info { display: grid; gap: 28px; max-width: 680px; }
+.g-info-section h2 { margin: 0 0 8px; font-family: "Lora", Georgia, serif; font-weight: 400; font-size: 22px; }
+.g-info-section p { margin: 0 0 10px; white-space: pre-wrap; line-height: 1.6; }
+.g-info-section p:last-child { margin-bottom: 0; }
+
+/* Faner under innstillingene: tidslinje, byer/kategorier og generell info (admin). */
+.r-trip-tabs { margin: 0 0 16px; }
+.r-card > .r-labels { margin-bottom: 0; }
+.r-tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--border); margin: -4px 0 0; }
+.r-tabs button {
+  font: inherit; font-size: 14px; background: none; border: 0; padding: 8px 12px; margin-bottom: -1px;
+  color: var(--muted); cursor: pointer; border-bottom: 2px solid transparent; white-space: nowrap;
+}
+.r-tabs button[aria-selected="true"] { color: var(--text); border-bottom-color: var(--accent); }
+
+/* Valgt tilleggsvalg: ingen grønn ramme rundt kortet (raden øverst viser valget). */
+.g-options-addon .g-option-selected { border-color: var(--border); box-shadow: none; }
+.g-status-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px 10px; }
+.g-controls:not(.g-controls-compact) .g-status-row { justify-content: flex-start; }
+
+/* Status i kostnadstabellen. */
+.r-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.g-cost-table .g-cost-status { width: 1%; padding-right: 10px; }
+.g-status-icon { display: block; margin-top: 2px; }
+.g-status-icon.is-accepted { color: var(--ok); }
+.g-status-icon.is-declined { color: var(--bad); }
+.g-status-icon.is-pending { color: var(--muted); }
+/* Det som ikke telles med (avvist, eller tilleggsvalg som ikke er valgt). */
+.g-cost-table tr.is-out td:not(.g-cost-status):not(.g-cost-date) { color: var(--muted); }
+.g-cost-table tr.is-out .g-num { text-decoration: line-through; }
+
+/* Detaljer under tittelen på kortene i planen (admin), ved siden av bildet. */
+.r-item-meta { display: block; margin-top: 2px; font-size: 12px; font-weight: 400; color: var(--muted); }
+.r-missing { color: var(--bad); white-space: nowrap; }
+/* Litt luft over faktalisten (rute, sted, kontakt). */
+.g-item > .g-facts { margin-top: 6px; }
+/* Med bilde: bildet i egen kolonne, tittel/pris og detaljer ved siden av i full bredde. */
+.r-item-main:has(> .r-thumb) { grid-template-columns: 48px minmax(0, 1fr); column-gap: 10px; }
+.r-item-main > .r-thumb { grid-row: 1 / span 2; float: none; margin: 0; }
+.r-item-main:has(> .r-thumb) > .r-item-head,
+.r-item-main:has(> .r-thumb) > .r-item-meta { grid-column: 2; }
+.r-item-main:has(> .r-thumb) > .r-desc { grid-column: 1 / -1; }
+.r-item-main > .r-item-meta { margin-top: 0; }
+
+/* Språkknapp og logg ut i toppmenyen (admin). */
+.r-nav-right { display: inline-flex; align-items: center; gap: 8px; }
+.r-nav .g-filter-menu { left: auto; right: 0; }
+
+/* Deling med andre admin (i delingsboksen). */
+.r-editors { display: grid; gap: 8px; }
+.r-editors h2 { margin: 0; }
+.r-editors-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; font-size: 14px; }
+.r-editors-list li { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.r-editors-list span { overflow: hidden; text-overflow: ellipsis; }
+
+/* Ikon for valg/alternativer: knapp som åpner emoji-velgeren. */
+.r-option-icon { display: grid; gap: 4px; font-size: 13px; color: var(--muted); align-self: end; }
+.r-option-icon .r-btn { min-width: 44px; height: 36px; display: grid; place-items: center; }
+.r-option-icon .r-icon { width: auto; height: auto; border: 0; background: none; margin: 0; font-size: 18px; }
+.r-option-emoji { display: grid; gap: 6px; justify-items: start; }
+
+/* Rik tekst (generell info). */
+.g-rich > :first-child { margin-top: 0; }
+.g-rich > :last-child { margin-bottom: 0; }
+.g-rich p { margin: 0 0 10px; line-height: 1.6; }
+.g-rich h3 { margin: 16px 0 6px; font-size: 17px; font-weight: 600; }
+.g-rich h4 { margin: 12px 0 4px; font-size: 15px; font-weight: 600; }
+.g-rich ul, .g-rich ol { margin: 0 0 10px; padding-left: 22px; line-height: 1.6; }
+.g-rich blockquote { margin: 0 0 10px; padding-left: 12px; border-left: 3px solid var(--border); color: var(--muted); }
+.g-rich a { color: inherit; text-underline-offset: 3px; }
+.g-info-section p { white-space: normal; }
+
+/* Generell info i admin: forhåndsvisning og én seksjon i redigering. */
+.r-info-admin { display: grid; gap: 18px; }
+.r-info-section { position: relative; padding: 14px 16px; border: 1px solid var(--border); border-radius: 8px; }
+.r-info-tools { float: right; display: flex; align-items: center; gap: 6px; margin: 0 0 6px 12px; }
+.r-info-edit { padding: 14px 16px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface); }
+.r-rich { display: grid; gap: 6px; }
+.r-rich-tools { display: flex; flex-wrap: wrap; gap: 4px; }
+.r-rich-bold { font-weight: 700; }
+.r-rich-italic { font-style: italic; }
+.r-rich-underline { text-decoration: underline; }
+.r-rich-box {
+  min-height: 140px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px;
+  background: var(--surface); font-size: 15px; outline: none;
+}
+.r-rich-box:focus { border-color: var(--accent); }
+/* Litt mindre tekst i generell info. */
+.g-info .g-rich { font-size: 14.5px; }
+.g-info .g-rich h3 { font-size: 16px; }
+.g-info .g-rich h4 { font-size: 14.5px; }
+.g-info-section h2 { font-size: 20px; }
+/* Tettere rader i kostnadstabellen; tilleggsvalg som ikke er valgt i grått. */
+.g-cost-table td { padding-top: 3px; padding-bottom: 3px; }
+.g-cost-table tbody tr.is-first td { padding-top: 7px; }
+.g-cost-table tr.is-unchosen td:not(.g-cost-status) { color: var(--muted); }
+/* Godkjent transport: grønn kant til venstre, som de andre kortene. */
+.g-transfer-box.g-st-accepted { border-left: 3px solid var(--ok); }

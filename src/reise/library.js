@@ -57,6 +57,17 @@ async function doLinkOrphanItems(products) {
   return list;
 }
 
+/** Laster opp en fil uendret (f.eks. PDF med bookingbekreftelse). Returnerer offentlig URL. */
+export async function uploadFile(file) {
+  const ext = file.name.split(".").pop()?.toLowerCase() || "bin";
+  const path = `filer/${crypto.randomUUID()}.${ext}`;
+  const { error } = await supabase.storage
+    .from(BUCKET)
+    .upload(path, file, { contentType: file.type || "application/octet-stream" });
+  if (error) throw error;
+  return supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl;
+}
+
 /** Skalerer ned bildet (maks 1600 px) og laster det opp. Returnerer offentlig URL. */
 export async function uploadImage(file) {
   let blob = file;

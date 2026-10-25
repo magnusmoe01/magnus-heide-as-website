@@ -1,16 +1,18 @@
 import { useEffect, useRef, useState } from "react";
-import { uploadImage } from "./library";
+import { uploadFile, uploadImage } from "./library";
+import { PlaceInput } from "./TripMap";
 import { Icon, Modal } from "./ui";
-import { ICONS, PRICE_UNITS, TRACKS, normalizeUrl, timeMode } from "./util";
+import { ICONS, PRICE_UNITS, TRACKS, normalizeUrl, optionLetter, pick, timeMode } from "./util";
 
 const toNum = (v) => (v === "" || v === null || v === undefined ? null : Number(v));
 const newOptionId = () => crypto.randomUUID().slice(0, 8);
+const toLines = (text) => text.split("\n").map((l) => l.trim()).filter(Boolean);
 
 /**
  * Skjema for et element i en reise (mode="item") eller et produkt i biblioteket (mode="product").
  */
 export default function ItemEditor({
-  value, mode, customIcons = [], onSave, onCancel, onAddAddon, onDuplicate, onDelete,
+  value, mode, customIcons = [], previousPlace, onSave, onCancel, onAddAddon, onDuplicate, onDelete,
 }) {
   const isItem = mode === "item";
   // Tillegg som hører til et arrangement eller en overnatting.
@@ -32,19 +34,29 @@ export default function ItemEditor({
     image_url: "",
     from_place: "",
     to_place: "",
+    geo: {},
     quantity: 1,
     ask_guest: false,
     optional: false,
+    self_booked: false,
+    final_on_accept: false,
+    booking_confirmation: false,
+    booking_url: "",
     paid: false,
     refundable: false,
     refundable_until: "",
     ...Object.fromEntries(Object.entries(value).filter(([, v]) => v !== null)),
     links: value.links?.length ? value.links : [],
+    // Én linje per punkt i skjemaet; lagres som lister.
+    included_text: (value.included || []).join("\n"),
+    excluded_text: (value.excluded || []).join("\n"),
     options: value.options?.length ? value.options : [],
   }));
   const [saving, setSaving] = useState(false);
   const [uploads, setUploads] = useState(0);
   const [showEmoji, setShowEmoji] = useState(false);
+  // Hvilket valg/alternativ emoji-velgeren er åpen for.
+  const [emojiFor, setEmojiFor] = useState(null);
   // Nye elementer starter med klokkeslett; eksisterende viser det de er lagret med.
   const [timeChoice, setTimeChoice] = useState(() => (value.id ? timeMode(value) : "time"));
   const onBusy = (d) => setUploads((n) => n + d);
@@ -56,8 +68,30 @@ export default function ItemEditor({
   const setLink = (idx, k, v) =>
     setF((prev) => ({ ...prev, links: prev.links.map((l, i) => (i === idx ? { ...l, [k]: v } : l)) }));
 
+  /** Adressefelt med kartposisjon i `geo` under samme navn. */
+  const setPlace = (k) => (text, point) =>
+    setF((prev) => {
+      const geo = { ...prev.geo };
+      if (point) geo[k] = point;
+      else delete geo[k];
+      return { ...prev, [k]: text, geo };
+    });
+
   const setOption = (idx, k, v) =>
     setF((prev) => ({ ...prev, options: prev.options.map((o, i) => (i === idx ? { ...o, [k]: v } : o)) }));
+
+  /** Fra/til for et valg, med kartposisjon i valgets `geo`. */
+  const setOptionPlace = (idx, k) => (text, point) =>
+    setF((prev) => ({
+      ...prev,
+      options: prev.options.map((o, i) => {
+        if (i !== idx) return o;
+        const geo = { ...o.geo };
+        if (point) geo[k] = point;
+        else delete geo[k];
+        return { ...o, [k]: text, geo };
+      }),
+    }));
 
   const formRef = useRef(null);
 
@@ -68,6 +102,10 @@ export default function ItemEditor({
       links: f.links
         .map((l) => ({ label: (l.label || "").trim(), url: normalizeUrl(l.url || "") }))
         .filter((l) => l.url),
+      // Bare posisjoner for feltene som gjelder typen.
+      geo: pick(f.geo, f.track === "stay" && !isAddon ? ["location"] : ["location", "from_place", "to_place"]),
+      included: toLines(f.included_text),
+      excluded: toLines(f.excluded_text),
     };
     if (isItem) {
       out.date = f.date || null;
@@ -78,15 +116,15 @@ export default function ItemEditor({
         out.time = "";
         out.end_time = "";
       }
-      out.refundable = f.paid && f.refundable;
+      if (f.self_booked) out.paid = false;
+      out.refundable = out.paid && f.refundable;
+      out.booking_url = normalizeUrl(f.booking_url || "");
       out.refundable_until = out.refundable && f.refundable_until ? f.refundable_until : null;
       if (isAddon) out.optional = true;
       if (f.track === "transport" && !f.icon) out.icon = "driver";
-      out.options = out.optional
-        ? f.options
-            .filter((o) => o.title?.trim())
-            .map((o) => ({ ...o, title: o.title.trim(), price: toNum(o.price) }))
-        : [];
+      out.options = f.options
+        .filter((o) => o.title?.trim())
+        .map((o) => ({ ...o, title: o.title.trim(), price: toNum(o.price) }));
     }
     return out;
   }
@@ -239,15 +277,64 @@ export default function ItemEditor({
           <textarea rows={4} value={f.description} onChange={set("description")} />
         </label>
 
-        {isItem && f.track === "transport" && (
+        {f.track !== "transport" && (
+          <div className="r-row">
+            <label className="r-grow">
+              ✓ Inkludert (én per linje)
+              <textarea rows={3} value={f.included_text} onChange={set("included_text")} placeholder={"Frokost\nGuide"} />
+            </label>
+            <label className="r-grow">
+              ✕ Ikke inkludert (én per linje)
+              <textarea rows={3} value={f.excluded_text} onChange={set("excluded_text")} placeholder={"Drikke\nTips"} />
+            </label>
+          </div>
+        )}
+
+        {isItem && f.track !== "transport" && (
+          <fieldset>
+            <legend>Bookingbekreftelse</legend>
+            <label className="r-inline">
+              <input type="checkbox" checked={f.booking_confirmation} onChange={set("booking_confirmation")} />
+              Vis «Bookingbekreftelse» for gjesten
+            </label>
+            {f.booking_confirmation && (
+              <FileField
+                value={f.booking_url}
+                onChange={(url) => setF((p) => ({ ...p, booking_url: url }))}
+                onBusy={onBusy}
+              />
+            )}
+          </fieldset>
+        )}
+
+        {isItem && (f.track !== "stay" || isAddon) && (
           <div className="r-row">
             <label className="r-grow">
               Fra
-              <input value={f.from_place} onChange={set("from_place")} placeholder="f.eks. Nairobi" />
+              <PlaceInput
+                value={f.from_place}
+                point={f.geo.from_place}
+                onChange={setPlace("from_place")}
+                placeholder="Søk, f.eks. Nairobi"
+              />
+              {!f.from_place && previousPlace && (
+                <button
+                  type="button"
+                  className="r-linkbtn r-small"
+                  onClick={() => setPlace("from_place")(previousPlace.text, previousPlace.point)}
+                >
+                  Bruk forrige sted: {previousPlace.text}
+                </button>
+              )}
             </label>
             <label className="r-grow">
               Til
-              <input value={f.to_place} onChange={set("to_place")} placeholder="f.eks. Naivasha" />
+              <PlaceInput
+                value={f.to_place}
+                point={f.geo.to_place}
+                onChange={setPlace("to_place")}
+                placeholder="Søk, f.eks. Naivasha"
+              />
             </label>
           </div>
         )}
@@ -255,7 +342,7 @@ export default function ItemEditor({
         <div className="r-row">
           <label className="r-grow">
             {f.track === "transport" ? "Møtested / adresse" : "Sted / adresse"}
-            <input value={f.location} onChange={set("location")} />
+            <PlaceInput value={f.location} point={f.geo.location} onChange={setPlace("location")} placeholder="Søk etter sted" />
           </label>
           <label className="r-grow">
             Kontakt
@@ -322,8 +409,12 @@ export default function ItemEditor({
             </label>
           )}
         </div>
+        <label className="r-inline">
+          <input type="checkbox" checked={f.self_booked} onChange={set("self_booked")} />
+          Gjesten bestiller og betaler selv (prisen er veiledende og tas ikke med i totalen)
+        </label>
 
-        {isItem && (
+        {isItem && !f.self_booked && (
           <fieldset>
             <legend>Betaling</legend>
             <div className="r-row">
@@ -354,23 +445,52 @@ export default function ItemEditor({
               Be gjesten om bekreftelse / avslag
             </label>
             <label>
+              <input type="checkbox" checked={f.final_on_accept} onChange={set("final_on_accept")} />
+              Kan ikke angres eller avbestilles etter at gjesten har godkjent
+            </label>
+            <label>
               <input type="checkbox" checked={f.optional} onChange={set("optional")} />
               Tilleggsvalg – gjesten kan velge å legge til (mersalg)
             </label>
           </div>
         )}
 
-        {isItem && (f.optional || isAddon) && (
+        {isItem && (
           <fieldset>
-            <legend>Hva gjesten kan velge</legend>
-            <p className="r-muted r-small r-flush">
-              Legg inn ett eller flere valg. Uten valg tilbys selve elementet over som tillegg.
-            </p>
+            {f.optional || isAddon ? (
+              <>
+                <legend>Hva gjesten kan velge</legend>
+                <p className="r-muted r-small r-flush">
+                  Legg inn ett eller flere valg. Uten valg tilbys selve elementet over som tillegg.
+                </p>
+              </>
+            ) : (
+              <>
+                <legend>Alternativer (A, B, C …)</legend>
+                <p className="r-muted r-small r-flush">
+                  Gjesten velger ett av alternativene, f.eks. bil eller fly. Til gjesten har valgt, gjelder prisen og
+                  fra/til for selve elementet.
+                </p>
+              </>
+            )}
             {f.options.map((o, i) => (
               <div className="r-option" key={o.id}>
                 <div className="r-row">
+                  {!f.optional && !isAddon && <span className="r-option-letter">{optionLetter(i)}</span>}
+                  <div className="r-option-icon">
+                    <span>Ikon</span>
+                    <button
+                      type="button"
+                      className="r-btn r-btn-small"
+                      aria-expanded={emojiFor === o.id}
+                      title="Velg emoji"
+                      onClick={() => setEmojiFor((cur) => (cur === o.id ? null : o.id))}
+                    >
+                      {o.icon ? <Icon value={o.icon} /> : "Velg…"}
+                    </button>
+                  </div>
                   <label className="r-grow">
-                    Produkttittel
+                    {f.optional || isAddon ? "Produkttittel" : "Tittel"}
                     <input value={o.title} onChange={(e) => setOption(i, "title", e.target.value)} />
                   </label>
                   <label>
@@ -392,6 +512,21 @@ export default function ItemEditor({
                     ✕
                   </button>
                 </div>
+                {emojiFor === o.id && (
+                  <div className="r-option-emoji">
+                    <EmojiPicker
+                      onPick={(emoji) => {
+                        setOption(i, "icon", emoji);
+                        setEmojiFor(null);
+                      }}
+                    />
+                    {o.icon && (
+                      <button type="button" className="r-btn r-btn-small r-btn-ghost" onClick={() => setOption(i, "icon", "")}>
+                        Fjern ikon
+                      </button>
+                    )}
+                  </div>
+                )}
                 <label>
                   Beskrivelse
                   <textarea
@@ -400,6 +535,26 @@ export default function ItemEditor({
                     onChange={(e) => setOption(i, "description", e.target.value)}
                   />
                 </label>
+                <div className="r-row">
+                  <label className="r-grow">
+                    Fra (valgfritt)
+                    <PlaceInput
+                      value={o.from_place || ""}
+                      point={o.geo?.from_place}
+                      onChange={setOptionPlace(i, "from_place")}
+                      placeholder="Søk etter sted"
+                    />
+                  </label>
+                  <label className="r-grow">
+                    Til (valgfritt)
+                    <PlaceInput
+                      value={o.to_place || ""}
+                      point={o.geo?.to_place}
+                      onChange={setOptionPlace(i, "to_place")}
+                      placeholder="Søk etter sted"
+                    />
+                  </label>
+                </div>
                 <ImageField value={o.image_url} onChange={(url) => setOption(i, "image_url", url)} onBusy={onBusy} />
               </div>
             ))}
@@ -409,11 +564,11 @@ export default function ItemEditor({
               onClick={() =>
                 setF((p) => ({
                   ...p,
-                  options: [...p.options, { id: newOptionId(), title: "", description: "", price: "", image_url: "" }],
+                  options: [...p.options, { id: newOptionId(), title: "", description: "", price: "", image_url: "", icon: "" }],
                 }))
               }
             >
-              + Legg til valg
+              {f.optional || isAddon ? "+ Legg til valg" : `+ Alternativ ${optionLetter(f.options.length)}`}
             </button>
           </fieldset>
         )}
@@ -492,6 +647,59 @@ function ImageField({ value, onChange, onBusy }) {
           </button>
         )}
       </div>
+      {error && <p className="r-error">{error}</p>}
+    </div>
+  );
+}
+
+/** Fil (f.eks. PDF) som lastes opp eller lenkes til. Uten fil ser gjesten «Ikke tilgjengelig ennå». */
+function FileField({ value, onChange, onBusy }) {
+  const input = useRef(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  async function onFile(e) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    onBusy(1);
+    try {
+      onChange(await uploadFile(file));
+    } catch (err) {
+      setError(`Opplasting feilet: ${err.message}`);
+    } finally {
+      setBusy(false);
+      onBusy(-1);
+    }
+  }
+
+  return (
+    <div className="r-image-field">
+      <div className="r-row">
+        <button type="button" className="r-btn r-btn-small" disabled={busy} onClick={() => input.current.click()}>
+          {busy ? "Laster opp…" : value ? "Bytt fil" : "Last opp fil"}
+        </button>
+        <input ref={input} type="file" accept=".pdf,image/*" hidden onChange={onFile} />
+        <input
+          className="r-grow"
+          placeholder="…eller lim inn lenke"
+          value={value || ""}
+          onChange={(e) => onChange(e.target.value)}
+        />
+        {value && (
+          <a className="r-btn r-btn-small" href={value} target="_blank" rel="noopener">
+            Åpne
+          </a>
+        )}
+        {value && (
+          <button type="button" className="r-btn r-btn-small r-btn-ghost" onClick={() => onChange("")}>
+            Fjern
+          </button>
+        )}
+      </div>
+      {!value && <p className="r-muted r-small r-flush">Uten fil ser gjesten «Ikke tilgjengelig ennå».</p>}
       {error && <p className="r-error">{error}</p>}
     </div>
   );

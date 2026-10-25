@@ -4,9 +4,23 @@ export const TRACK_PLURAL = { stay: "Overnattinger", experience: "Opplevelser", 
 /** Opplevelser og transport deler dagens program; overnatting ligger på natten. */
 export const inDayProgram = (item) => item.track === "experience" || item.track === "transport";
 
-/** «Nairobi → Naivasha» for transport. */
+/** Kort navn på et sted («Oslo lufthavn») i stedet for hele adressen. */
+export function placeName(text, point) {
+  return point?.name || (text || "").split(",")[0].trim();
+}
+
+/** Hvor ruten (fra/til) hentes fra: valget gjesten har gjort, hvis det har egen rute. */
+export function routeSource(item) {
+  const option = selectedOption(item);
+  return option?.from_place || option?.to_place ? option : item;
+}
+
+/** «Nairobi → Naivasha» for transport (eller valgt alternativ med egen rute). */
 export function routeText(item) {
-  return [item.from_place, item.to_place].filter(Boolean).join(" → ");
+  const src = routeSource(item);
+  return [placeName(src.from_place, src.geo?.from_place), placeName(src.to_place, src.geo?.to_place)]
+    .filter(Boolean)
+    .join(" → ");
 }
 
 export const GUEST_STATUS = {
@@ -50,11 +64,11 @@ export function customIcons(...lists) {
 }
 
 export const PRODUCT_COLUMNS = [
-  "track", "icon", "image_url", "title", "description", "location", "contact", "links", "price", "price_unit",
+  "track", "icon", "image_url", "title", "description", "location", "contact", "links", "price", "price_unit", "geo", "self_booked", "included", "excluded",
 ];
 export const ITEM_COLUMNS = [
   ...PRODUCT_COLUMNS,
-  "product_id", "date", "nights", "time", "end_time", "all_day", "options", "paid", "refundable", "refundable_until", "parent_id", "from_place", "to_place", "quantity", "ask_guest", "optional", "sort",
+  "product_id", "date", "nights", "time", "end_time", "all_day", "options", "paid", "refundable", "refundable_until", "parent_id", "from_place", "to_place", "quantity", "ask_guest", "optional", "sort", "booking_confirmation", "booking_url", "final_on_accept",
 ];
 
 export function pick(obj, keys) {
@@ -164,16 +178,54 @@ export function formatMoney(n, currency = PRICE_CURRENCY) {
   }).format(Number(n));
 }
 
-/** Valget gjesten har gjort for et tilleggsvalg med flere valgmuligheter. */
+/** Valget gjesten har gjort blant valgmulighetene (tillegg) eller alternativene (A, B, C). */
 export function selectedOption(item) {
-  if (!item.optional || !item.guest_option) return null;
+  if (!item.guest_option) return null;
   return item.options?.find((o) => o.id === item.guest_option) ?? null;
 }
 
+/** Alternativer gjesten velger mellom for et vanlig element (ikke tillegg). */
+export function hasAlternatives(item) {
+  return !item.optional && item.options?.length > 0;
+}
+
+export const optionLetter = (index) => String.fromCharCode(65 + index);
+
+/** Ikonet som viser hvordan man reiser: valgt alternativ sitt, ellers elementets. */
+export function travelIcon(item) {
+  return selectedOption(item)?.icon || item.icon || (item.track === "transport" ? "driver" : "");
+}
+
+/** Et rent tilleggsvalg: hele elementet er noe gjesten kan velge å legge til. */
+export function isExtra(item) {
+  return !!item.optional && !(item.options?.length > 0);
+}
+
+/** Vanlig element med tilleggsvalg gjesten kan legge til (f.eks. fly + «Fast-track»). */
+export function hasAddonOptions(item) {
+  return !!item.optional && item.options?.length > 0;
+}
+
+const priceOf = (v) => (v === null || v === undefined || v === "" ? null : Number(v));
+
 export function unitPrice(item) {
   const option = selectedOption(item);
-  const price = option ? option.price : item.price;
-  return price === null || price === undefined || price === "" ? null : Number(price);
+  // Tilleggsvalg kommer i tillegg til elementets pris; alternativer erstatter den.
+  if (hasAddonOptions(item)) {
+    const base = priceOf(item.price);
+    const extra = option ? priceOf(option.price) : null;
+    return base === null && extra === null ? null : (base ?? 0) + (extra ?? 0);
+  }
+  return priceOf(option ? option.price : item.price);
+}
+
+/** Delen av totalen som kommer fra et valgt tilleggsvalg. */
+export function addonOptionTotal(item) {
+  const option = hasAddonOptions(item) && selectedOption(item);
+  const price = option ? priceOf(option.price) : null;
+  if (!price) return 0;
+  const nights = item.price_unit === "per natt" ? item.nights || 1 : 1;
+  return price * (Number(item.quantity) || 1) * nights;
 }
 
 export function itemTotal(item) {
@@ -196,7 +248,7 @@ export function priceBreakdown(item) {
 
 /** Om betalingsstatus er relevant å vise for elementet. */
 export function showPayment(item) {
-  if (item.optional && item.guest_status !== "accepted") return false;
+  if (item.guest_status === "declined" || item.self_booked) return false;
   return item.paid || itemTotal(item) > 0;
 }
 
@@ -210,8 +262,18 @@ export function paymentText(item) {
 
 /** Om elementet teller med i totalprisen gitt gjestens svar. */
 export function isIncluded(item) {
-  if (item.optional) return item.guest_status === "accepted";
-  return !item.ask_guest || item.guest_status !== "declined";
+  // Alt (også tillegg) er med til gjesten avviser det.
+  return item.guest_status !== "declined";
+}
+
+/** Godkjent og låst av admin: gjesten kan ikke angre eller avbestille. */
+export function isLocked(item) {
+  return !!item.final_on_accept && item.guest_status === "accepted";
+}
+
+/** Om elementet teller med i totalen: med i reisen og ikke noe gjesten bestiller selv. */
+export function inTotal(item) {
+  return isIncluded(item) && !item.self_booked;
 }
 
 export function sortItems(a, b) {
@@ -248,6 +310,42 @@ export function continuingStays(items, day) {
   );
 }
 
+/** Der et element slutter: til-stedet for etapper, ellers stedet. */
+function endPlace(item) {
+  if (item.to_place) return { text: item.to_place, point: item.geo?.to_place ?? null };
+  if (item.location) return { text: item.location, point: item.geo?.location ?? null };
+  return null;
+}
+
+/**
+ * Hvor man er før `item`: der forrige aktivitet samme dag slutter, ellers overnattingen natten før
+ * (og så videre bakover). Brukes som forslag til «Fra».
+ */
+export function placeBefore(items, item) {
+  if (!item.date) return null;
+  const list = items.filter(
+    (i) => !i.parent_id && i.id !== item.id && i.date && i.date <= item.date && i.guest_status !== "declined"
+  );
+  const program = (d) => list.filter((i) => i.date === d && inDayProgram(i)).sort(sortItems);
+  const lastPlace = (arr) => arr.reduceRight((found, i) => found ?? endPlace(i), null);
+
+  // Samme dag: det som kommer før elementet (et nytt element havner sist).
+  const today = program(item.date).filter((i) => !item.id || sortItems(i, item) < 0);
+  const found = lastPlace(today);
+  if (found) return found;
+
+  const first = list.reduce((min, i) => (i.date < min ? i.date : min), item.date);
+  for (let d = addDays(item.date, -1); d >= first; d = addDays(d, -1)) {
+    const night = list.find(
+      (i) => i.track === "stay" && i.date <= d && addDays(i.date, i.nights || 1) > d && i.location
+    );
+    if (night) return endPlace(night);
+    const earlier = lastPlace(program(d));
+    if (earlier) return earlier;
+  }
+  return null;
+}
+
 export function slugify(s) {
   return s
     .toLowerCase()
@@ -280,8 +378,10 @@ export function linkLabel(link) {
   }
 }
 
-export function mapsUrl(location) {
-  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(location)}`;
+/** Lenke til Google Maps; med kartposisjon peker den på nøyaktig sted. */
+export function mapsUrl(location, point) {
+  const query = point ? `${point.lat},${point.lng}` : location;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 }
 
 export function telHref(contact) {

@@ -1,17 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { LANGUAGES, startTranslation } from "./translate";
 import {
-  GUEST_STATUS, ICONS, PRICE_CURRENCY, formatMoney, formatRange, itemTotal, priceBreakdown, tagHue,
+  GUEST_STATUS, ICONS, PRICE_CURRENCY, formatMoney, formatRange, itemTotal, mapsUrl, placeName, priceBreakdown, tagHue,
 } from "./util";
 
 export function Modal({ title, onClose, children, wide }) {
+  const overlay = useRef(null);
   useEffect(() => {
-    const onKey = (e) => e.key === "Escape" && onClose();
+    // Med flere dialoger oppå hverandre lukker Escape bare den øverste.
+    const onKey = (e) => {
+      if (e.key !== "Escape") return;
+      const all = document.querySelectorAll(".r-overlay");
+      if (all[all.length - 1] === overlay.current) onClose();
+    };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [onClose]);
 
-  return (
-    <div className="r-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+  // Rett i <body>, så dialogen ikke arver stil fra der den åpnes (f.eks. kolonnen i tidslinjen).
+  return createPortal(
+    <div className="r-overlay" ref={overlay} onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className={`r-modal${wide ? " r-modal-wide" : ""}`} role="dialog" aria-label={title}>
         <div className="r-modal-head">
           <h2>{title}</h2>
@@ -21,7 +30,41 @@ export function Modal({ title, onClose, children, wide }) {
         </div>
         <div className="r-modal-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body
+  );
+}
+
+/** Stedsnavn som lenker til hele adressen i Google Maps. */
+export function PlaceLink({ text, point }) {
+  if (!text) return null;
+  return (
+    <a href={mapsUrl(text, point)} target="_blank" rel="noopener" title={text}>
+      {placeName(text, point)}
+    </a>
+  );
+}
+
+/** Feilmelding i en popup. Mangler en kolonne i databasen, forklares hva som må gjøres. */
+export function ErrorDialog({ message, onClose }) {
+  const missingColumn = /schema cache|does not exist/i.test(message);
+  return (
+    <Modal title="Noe gikk galt" onClose={onClose}>
+      <div className="r-error-dialog">
+        <p className="r-error">{message}</p>
+        {missingColumn && (
+          <p className="r-hint">
+            Databasen mangler noe fra en nyere versjon av reiseplaneren. Kjør <code>supabase/schema.sql</code> på
+            nytt i Supabase → SQL Editor, og last siden på nytt.
+          </p>
+        )}
+        <div className="r-actions">
+          <button className="r-btn r-btn-primary" onClick={onClose} autoFocus>
+            OK
+          </button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
@@ -34,13 +77,29 @@ export function Icon({ value }) {
   return <span className="r-icon">{value}</span>;
 }
 
+/** Bilde i en valgmulighet; bildets form (--ratio) brukes til bredden. */
+export function OptionImage({ src }) {
+  return (
+    <img
+      src={src}
+      alt=""
+      loading="lazy"
+      onLoad={(e) => {
+        const img = e.currentTarget;
+        if (img.naturalHeight) img.style.setProperty("--ratio", img.naturalWidth / img.naturalHeight);
+      }}
+    />
+  );
+}
+
 /** Pris for et element: enhetspris × antall og sum, eller bare summen. */
 export function PriceTag({ item, currency, className }) {
   const total = itemTotal(item);
-  if (total <= 0) return null;
+  const self = item.self_booked && <small className="r-self">Bestilles selv{total > 0 && " · veiledende"}</small>;
+  if (total <= 0) return self ? <span className={`r-pricetag ${className || ""}`}>{self}</span> : null;
   const breakdown = priceBreakdown(item);
   return (
-    <span className={`r-pricetag ${className || ""}`}>
+    <span className={`r-pricetag${item.self_booked ? " is-self" : ""} ${className || ""}`}>
       {breakdown ? (
         <>
           <span>{breakdown}</span>
@@ -53,6 +112,7 @@ export function PriceTag({ item, currency, className }) {
           <Money amount={total} currency={currency} />
         </span>
       )}
+      {self}
     </span>
   );
 }
@@ -163,7 +223,7 @@ function loadRates() {
 }
 
 /** Veiledende kurs fra PRICE_CURRENCY til `target`, hentet maks én gang i døgnet. */
-function useRate(target) {
+export function useRate(target) {
   const [rates, setRates] = useState(readCachedRates);
 
   useEffect(() => {
@@ -202,3 +262,80 @@ export function ConvertedTotal({ amount, currency }) {
     </span>
   );
 }
+
+/** Språk for siden, oversatt i nettleseren og husket under `storageKey`. */
+export function usePageLanguage(storageKey) {
+  const [lang, setLangState] = useState(() => {
+    try {
+      const saved = localStorage.getItem(storageKey);
+      return LANGUAGES[saved] ? saved : "no";
+    } catch {
+      return "no";
+    }
+  });
+  const [translating, setTranslating] = useState(false);
+  const setLang = (l) => {
+    setLangState(l);
+    try {
+      localStorage.setItem(storageKey, l);
+    } catch {
+      // Ikke kritisk.
+    }
+  };
+  useEffect(() => {
+    document.documentElement.lang = lang === "no" ? "nb" : lang;
+    if (lang === "no") return;
+    return startTranslation(lang, setTranslating);
+  }, [lang]);
+  return [lang, setLang, translating];
+}
+
+/** Velg språk for siden. Navnene på språkene oversettes ikke. */
+export function LanguageButton({ lang, onChange, busy }) {
+  const [open, setOpen] = useState(false);
+  const ref = useRef(null);
+
+  useEffect(() => {
+    if (!open) return;
+    const close = (e) => !ref.current?.contains(e.target) && setOpen(false);
+    const onKey = (e) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("mousedown", close);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", close);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [open]);
+
+  return (
+    <div className="g-filter" ref={ref} translate="no">
+      <button className="g-btn g-btn-small g-filter-btn" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+          <circle cx="8" cy="8" r="6.25" fill="none" stroke="currentColor" strokeWidth="1.5" />
+          <path d="M1.75 8h12.5M8 1.75c1.8 1.9 2.6 4 2.6 6.25S9.8 12.35 8 14.25M8 1.75C6.2 3.65 5.4 5.75 5.4 8s.8 4.35 2.6 6.25" fill="none" stroke="currentColor" strokeWidth="1.2" />
+        </svg>
+        {LANGUAGES[lang]}
+        {busy && <span className="g-muted"> …</span>}
+      </button>
+      {open && (
+        <div className="g-filter-menu" role="menu">
+          {Object.entries(LANGUAGES).map(([code, name]) => (
+            <label key={code}>
+              <input
+                type="radio"
+                name="reise-sprak"
+                checked={lang === code}
+                onChange={() => {
+                  onChange(code);
+                  setOpen(false);
+                }}
+              />
+              {name}
+            </label>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+

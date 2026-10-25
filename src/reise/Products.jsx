@@ -3,7 +3,7 @@ import ItemEditor from "./ItemEditor";
 import { linkOrphanItems } from "./library";
 import { supabase } from "./supabase";
 import { PRODUCT_COLUMNS, TRACK_PLURAL, customIcons, formatMoney, pick } from "./util";
-import { Icon } from "./ui";
+import { ErrorDialog, Icon } from "./ui";
 
 export default function Products() {
   const [products, setProducts] = useState(null);
@@ -59,7 +59,7 @@ export default function Products() {
           + Nytt produkt
         </button>
       </div>
-      {error && <p className="r-error">{error}</p>}
+      {error && <ErrorDialog message={error} onClose={() => setError("")} />}
 
       {Object.entries(TRACK_PLURAL).map(([track, label]) => {
         const list = products.filter((p) => p.track === track);

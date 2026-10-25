@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import Products from "./Products";
 import TripEditor from "./TripEditor";
 import { supabase } from "./supabase";
-import { NotConfigured, usePageMeta } from "./ui";
+import { ErrorDialog, LanguageButton, NotConfigured, usePageLanguage, usePageMeta } from "./ui";
 import { TRIP_STATUS, formatRange, randomCode } from "./util";
 import "./reise.css";
 
@@ -16,8 +16,10 @@ function readRoute() {
 export default function Admin() {
   usePageMeta("Reiser – admin");
   const [session, setSession] = useState(undefined);
-  const [isAdmin, setIsAdmin] = useState(null);
+  // "admin" ser alle reiser; "editor" bare reiser som er delt med dem; "" ingen tilgang.
+  const [role, setRole] = useState(null);
   const [route, setRoute] = useState(readRoute);
+  const [lang, setLang, translating] = usePageLanguage("reise-admin-sprak");
 
   useEffect(() => {
     if (!supabase) return;
@@ -32,19 +34,21 @@ export default function Admin() {
   }, []);
 
   useEffect(() => {
-    if (!session) return setIsAdmin(null);
-    supabase.rpc("is_admin").then(({ data }) => setIsAdmin(!!data));
+    if (!session) return setRole(null);
+    supabase.rpc("my_role").then(({ data }) => setRole(data || ""));
   }, [session?.user.id]);
 
   if (!supabase) return <NotConfigured />;
   if (session === undefined) return null;
   if (!session) return <Login />;
-  if (isAdmin === null) return null;
-  if (!isAdmin) {
+  if (role === null) return null;
+  if (!role) {
     return (
       <main className="r-center">
         <h1>Ingen tilgang</h1>
-        <p className="r-muted">{session.user.email} er ikke registrert som administrator.</p>
+        <p className="r-muted">
+          {session.user.email} har ikke tilgang ennå. Be den som eier reisen om å dele den med denne e-posten.
+        </p>
         <button className="r-btn" onClick={() => supabase.auth.signOut()}>Logg ut</button>
       </main>
     );
@@ -74,14 +78,17 @@ export default function Admin() {
             Produkter
           </button>
         </nav>
-        <button className="r-btn r-btn-ghost r-btn-small" onClick={() => supabase.auth.signOut()}>
-          Logg ut
-        </button>
+        <span className="r-nav-right">
+          <LanguageButton lang={lang} onChange={setLang} busy={translating} />
+          <button className="r-btn r-btn-ghost r-btn-small" onClick={() => supabase.auth.signOut()}>
+            Logg ut
+          </button>
+        </span>
       </header>
       <main className="r-main">
         {route.view === "trip" && <TripEditor id={route.id} onBack={() => go({})} />}
         {route.view === "products" && <Products />}
-        {route.view === "trips" && <TripList onOpen={(id) => go({ t: id })} />}
+        {route.view === "trips" && <TripList canCreate={role === "admin"} onOpen={(id) => go({ t: id })} />}
       </main>
     </div>
   );
@@ -92,6 +99,7 @@ function Login() {
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
 
   async function submit(e) {
     e.preventDefault();
@@ -99,6 +107,20 @@ function Login() {
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setBusy(false);
     if (error) setError("Feil e-post eller passord.");
+  }
+
+  /** Innlogging uten passord – for dem en reise er delt med. */
+  async function sendLink() {
+    if (!email) return setError("Skriv inn e-posten din først.");
+    setBusy(true);
+    setError("");
+    const { error } = await supabase.auth.signInWithOtp({
+      email,
+      options: { emailRedirectTo: `${window.location.origin}/reise` },
+    });
+    setBusy(false);
+    if (error) return setError(`Kunne ikke sende lenke: ${error.message}`);
+    setSent(true);
   }
 
   return (
@@ -116,19 +138,22 @@ function Login() {
             autoComplete="current-password"
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            required
           />
         </label>
         {error && <p className="r-error">{error}</p>}
-        <button className="r-btn r-btn-primary" disabled={busy}>
+        {sent && <p className="r-hint">Sjekk e-posten din – vi har sendt en innloggingslenke til {email}.</p>}
+        <button className="r-btn r-btn-primary" disabled={busy || !password}>
           {busy ? "Logger inn…" : "Logg inn"}
+        </button>
+        <button type="button" className="r-linkbtn" disabled={busy} onClick={sendLink}>
+          Ingen passord? Send meg en innloggingslenke
         </button>
       </form>
     </main>
   );
 }
 
-function TripList({ onOpen }) {
+function TripList({ canCreate, onOpen }) {
   const [trips, setTrips] = useState(null);
   const [stats, setStats] = useState({});
   const [showArchived, setShowArchived] = useState(false);
@@ -173,11 +198,13 @@ function TripList({ onOpen }) {
     <section>
       <div className="r-toolbar">
         <h1>Reiser</h1>
-        <button className="r-btn r-btn-primary" onClick={create}>
-          + Ny reise
-        </button>
+        {canCreate && (
+          <button className="r-btn r-btn-primary" onClick={create}>
+            + Ny reise
+          </button>
+        )}
       </div>
-      {error && <p className="r-error">{error}</p>}
+      {error && <ErrorDialog message={error} onClose={() => setError("")} />}
       <ul className="r-list">
         {visible.map((t) => {
           const s = stats[t.id];

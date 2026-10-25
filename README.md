@@ -21,3 +21,9 @@ Admin på `/reise`, gjestevisning på `/reise/<kode>`. Data ligger i Supabase.
 4. På GitHub: Settings → Secrets and variables → Actions → **Variables**: legg inn
    `VITE_SUPABASE_URL` og `VITE_SUPABASE_ANON_KEY`. Disse brukes av deploy og av
    den ukentlige keepalive-jobben (`.github/workflows/supabase-keepalive.yml`).
+5. Reisekart og adressesøk bruker OpenStreetMap (kart via Leaflet, adresseforslag fra
+   [Photon](https://photon.komoot.io)). Ingen nøkkel eller oppsett trengs.
+6. Deling med andre admin: i en reise kan du legge til e-poster under «Del med andre admin». De ser og
+   redigerer bare reisene som er delt med dem (admin i tabellen `admins` ser alt). De trenger en bruker:
+   enten opprett den under Authentication → Users, eller skru på *Allow new users to sign up* så de kan
+   bruke «Send meg en innloggingslenke» – en ny bruker får ikke tilgang til noe før en reise er delt med den.
