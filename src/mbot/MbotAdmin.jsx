@@ -1,66 +1,94 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { supabase } from "../reise/supabase";
-import { NotConfigured, usePageMeta } from "../reise/ui";
+import { initializeApp } from "firebase/app";
+import {
+  browserSessionPersistence,
+  getAuth,
+  onAuthStateChanged,
+  setPersistence,
+  signInWithEmailAndPassword,
+  signOut as firebaseSignOut,
+} from "firebase/auth";
+import { usePageMeta } from "../reise/ui";
 import "../reise/reise.css";
 import "./mbot.css";
 
 /**
  * /admin – administrerer Mbot.
- * Innlogging: Supabase-passord + engangskode fra en autentiseringsapp (TOTP). Mbot-serveren godtar
- * bare økter med tofaktor (aal2) for e-poster den kjenner, så siden selv inneholder ingen hemmeligheter.
+ * Innlogging i to steg: e-post og passord (Firebase), deretter en engangskode fra en autentiseringsapp
+ * som Mbot-serveren selv sjekker. Serveren godtar bare én bestemt Firebase-bruker, så siden selv
+ * inneholder ingen hemmeligheter (Firebase-oppsettet under er offentlig av natur).
  */
+
+const firebaseApp = initializeApp({
+  apiKey: "AIzaSyBfPpXx0kxuFsaLM_CTnl5YWgpHYupquCk",
+  authDomain: "magnusheide-admin.firebaseapp.com",
+  projectId: "magnusheide-admin",
+  appId: "1:419209093759:web:32c49b09d5dcfb3b20d54a",
+});
+const auth = getAuth(firebaseApp);
+// Innloggingen varer bare så lenge fanen er åpen.
+const ready = setPersistence(auth, browserSessionPersistence);
 
 const API = (import.meta.env.VITE_MBOT_API_URL || "https://mbot-xak38g.fly.dev").replace(/\/+$/, "");
 const IDLE_LIMIT_MS = 30 * 60 * 1000; // logger ut etter 30 min uten aktivitet
+const SESSION_KEY = "mbot-admin-session";
+
+let onNeedCode = () => {};
+
+async function signOut() {
+  sessionStorage.removeItem(SESSION_KEY);
+  await firebaseSignOut(auth);
+}
 
 async function api(path, { method = "GET", body } = {}) {
-  const { data } = await supabase.auth.getSession();
-  const token = data.session?.access_token;
-  if (!token) throw new Error("Ikke innlogget.");
+  const user = auth.currentUser;
+  if (!user) throw new Error("Ikke innlogget.");
+  const headers = { authorization: `Bearer ${await user.getIdToken()}` };
+  const session = sessionStorage.getItem(SESSION_KEY);
+  if (session) headers["x-mbot-session"] = session;
+  if (body) headers["content-type"] = "application/json";
   const res = await fetch(`${API}${path}`, {
     method,
-    headers: { authorization: `Bearer ${token}`, ...(body ? { "content-type": "application/json" } : {}) },
+    headers,
     body: body ? JSON.stringify(body) : undefined,
     credentials: "omit",
     referrerPolicy: "no-referrer",
   });
   const json = await res.json().catch(() => ({}));
+  if (res.status === 401 && json.needCode) {
+    sessionStorage.removeItem(SESSION_KEY);
+    onNeedCode();
+  }
   if (!res.ok) throw new Error(json.error || `Feil ${res.status}`);
   return json;
 }
 
 export default function MbotAdmin() {
   usePageMeta("Mbot – admin");
-  const [session, setSession] = useState(undefined);
-  const [aal, setAal] = useState(null); // { currentLevel, nextLevel }
+  const [user, setUser] = useState(undefined);
+  const [hasSession, setHasSession] = useState(() => !!sessionStorage.getItem(SESSION_KEY));
 
   useEffect(() => {
-    if (!supabase) return;
-    supabase.auth.getSession().then(({ data }) => setSession(data.session));
-    const { data } = supabase.auth.onAuthStateChange((_e, s) => setSession(s));
-    return () => data.subscription.unsubscribe();
+    onNeedCode = () => setHasSession(false);
+    let unsub = () => {};
+    ready.finally(() => {
+      unsub = onAuthStateChanged(auth, (u) => {
+        setUser(u);
+        if (!u) {
+          sessionStorage.removeItem(SESSION_KEY);
+          setHasSession(false);
+        }
+      });
+    });
+    return () => unsub();
   }, []);
 
-  const refreshAal = useCallback(async () => {
-    const { data } = await supabase.auth.mfa.getAuthenticatorAssuranceLevel();
-    setAal(data);
-  }, []);
+  useIdleSignOut(!!user);
 
-  useEffect(() => {
-    if (session) refreshAal();
-    else setAal(null);
-  }, [session?.access_token, refreshAal]);
-
-  useIdleSignOut(!!session);
-
-  if (!supabase) return <NotConfigured />;
-  if (session === undefined) return null;
-  if (!session) return <Login />;
-  if (!aal) return null;
-  if (aal.currentLevel !== "aal2") {
-    return aal.nextLevel === "aal2" ? <MfaChallenge onDone={refreshAal} /> : <MfaEnroll onDone={refreshAal} />;
-  }
-  return <Dashboard email={session.user.email} />;
+  if (user === undefined) return null;
+  if (!user) return <Login />;
+  if (!hasSession) return <CodeStep onDone={() => setHasSession(true)} />;
+  return <Dashboard email={user.email} />;
 }
 
 function useIdleSignOut(active) {
@@ -69,7 +97,7 @@ function useIdleSignOut(active) {
     let timer;
     const reset = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => supabase.auth.signOut(), IDLE_LIMIT_MS);
+      timer = setTimeout(signOut, IDLE_LIMIT_MS);
     };
     const events = ["mousemove", "keydown", "click", "touchstart", "scroll"];
     events.forEach((e) => window.addEventListener(e, reset, { passive: true }));
@@ -91,9 +119,13 @@ function Login() {
     e.preventDefault();
     setBusy(true);
     setError("");
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
+    try {
+      await ready;
+      await signInWithEmailAndPassword(auth, email, password);
+    } catch (err) {
+      setError(err?.code === "auth/too-many-requests" ? "For mange forsøk. Vent litt og prøv igjen." : "Feil e-post eller passord.");
+    }
     setBusy(false);
-    if (error) setError("Feil e-post eller passord.");
   }
 
   return (
@@ -123,7 +155,7 @@ function Login() {
   );
 }
 
-function CodeForm({ title, intro, onSubmit, children }) {
+function CodeStep({ onDone }) {
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -133,9 +165,11 @@ function CodeForm({ title, intro, onSubmit, children }) {
     setBusy(true);
     setError("");
     try {
-      await onSubmit(code.replace(/\s/g, ""));
+      const { session } = await api("/api/login", { method: "POST", body: { code: code.replace(/\s/g, "") } });
+      sessionStorage.setItem(SESSION_KEY, session);
+      onDone();
     } catch (err) {
-      setError(err.message || "Feil kode.");
+      setError(err.message === "wrong code" ? "Feil kode. Prøv igjen." : err.message);
       setCode("");
     }
     setBusy(false);
@@ -144,9 +178,8 @@ function CodeForm({ title, intro, onSubmit, children }) {
   return (
     <main className="r-center">
       <form className="r-form r-card r-login" onSubmit={submit}>
-        <h1>{title}</h1>
-        <p className="r-muted">{intro}</p>
-        {children}
+        <h1>Tofaktor</h1>
+        <p className="r-muted">Skriv inn den 6-sifrede koden fra autentiseringsappen din.</p>
         <label>
           Kode fra appen
           <input
@@ -164,70 +197,11 @@ function CodeForm({ title, intro, onSubmit, children }) {
         <button className="r-btn r-btn-primary" disabled={busy}>
           {busy ? "Sjekker…" : "Bekreft"}
         </button>
-        <button type="button" className="r-btn r-btn-ghost" onClick={() => supabase.auth.signOut()}>
+        <button type="button" className="r-btn r-btn-ghost" onClick={signOut}>
           Logg ut
         </button>
       </form>
     </main>
-  );
-}
-
-function MfaChallenge({ onDone }) {
-  async function verify(code) {
-    const { data, error } = await supabase.auth.mfa.listFactors();
-    if (error) throw error;
-    const factor = data.totp.find((f) => f.status === "verified");
-    if (!factor) throw new Error("Fant ingen autentiseringsapp.");
-    const { error: e2 } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
-    if (e2) throw new Error("Feil kode. Prøv igjen.");
-    await onDone();
-  }
-  return <CodeForm title="Tofaktor" intro="Skriv inn den 6-sifrede koden fra autentiseringsappen din." onSubmit={verify} />;
-}
-
-function MfaEnroll({ onDone }) {
-  const [factor, setFactor] = useState(null);
-  const [error, setError] = useState("");
-  const started = useRef(false);
-
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
-    (async () => {
-      // Rydd bort halvferdige oppsett fra tidligere forsøk.
-      const { data } = await supabase.auth.mfa.listFactors();
-      for (const f of data?.all ?? []) {
-        if (f.status === "unverified") await supabase.auth.mfa.unenroll({ factorId: f.id });
-      }
-      const { data: enrolled, error } = await supabase.auth.mfa.enroll({
-        factorType: "totp",
-        friendlyName: `Mbot admin ${new Date().toISOString().slice(0, 10)}`,
-      });
-      if (error) setError(`Kunne ikke starte oppsett: ${error.message}`);
-      else setFactor(enrolled);
-    })();
-  }, []);
-
-  async function verify(code) {
-    const { error } = await supabase.auth.mfa.challengeAndVerify({ factorId: factor.id, code });
-    if (error) throw new Error("Feil kode. Sjekk at klokka på telefonen stemmer, og prøv igjen.");
-    await onDone();
-  }
-
-  if (error) return <main className="r-center"><p className="m-error">{error}</p></main>;
-  if (!factor) return null;
-  return (
-    <CodeForm
-      title="Sett opp tofaktor"
-      intro="Admin krever en autentiseringsapp (f.eks. Google Authenticator, 1Password eller Authy). Skann koden, og skriv inn koden appen viser."
-      onSubmit={verify}
-    >
-      <img className="m-qr" src={factor.totp.qr_code} alt="QR-kode for autentiseringsappen" />
-      <details>
-        <summary>Kan ikke skanne?</summary>
-        <code className="m-secret">{factor.totp.secret}</code>
-      </details>
-    </CodeForm>
   );
 }
 
@@ -252,7 +226,7 @@ function Dashboard({ email }) {
         </nav>
         <span className="r-nav-right">
           <span className="r-muted m-who">{email}</span>
-          <button className="r-btn r-btn-ghost r-btn-small" onClick={() => supabase.auth.signOut()}>
+          <button className="r-btn r-btn-ghost r-btn-small" onClick={signOut}>
             Logg ut
           </button>
         </span>
