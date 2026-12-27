@@ -26,3 +26,8 @@
   max-height: 70vh; overflow: auto; margin: 0; padding: 0.75rem; border-radius: 6px;
   background: #111; color: #ddd; font-size: 0.8rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word;
 }
+.m-conn { display: grid; gap: 1rem; max-width: 760px; }
+.m-conn-card h3 { margin: 0; }
+.m-conn-focus { outline: 2px solid #2563eb; }
+.m-small { font-size: 0.85rem; margin: 0.2rem 0 0; }
+.m-steps { margin: 0 0 0.5rem; padding-left: 1.2rem; }

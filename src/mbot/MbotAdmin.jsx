@@ -207,12 +207,15 @@ function CodeStep({ onDone }) {
 
 const TABS = [
   ["status", "Oversikt"],
+  ["connections", "Tilganger"],
   ["files", "Minne og filer"],
   ["logs", "Logg"],
 ];
 
+const connectParam = () => new URLSearchParams(window.location.search).get("connect") || "";
+
 function Dashboard({ email }) {
-  const [tab, setTab] = useState("status");
+  const [tab, setTab] = useState(() => (connectParam() ? "connections" : "status"));
   return (
     <div className="r-app">
       <header className="r-nav">
@@ -233,6 +236,7 @@ function Dashboard({ email }) {
       </header>
       <main className="r-main">
         {tab === "status" && <Status />}
+        {tab === "connections" && <Connections focus={connectParam()} />}
         {tab === "files" && <Files />}
         {tab === "logs" && <Logs />}
       </main>
@@ -432,6 +436,177 @@ function Files() {
         {note && <p className="r-muted">{note}</p>}
       </section>
     </div>
+  );
+}
+
+function Connections({ focus }) {
+  const [data, error, reload] = useLoad("/api/connections");
+  const [note, setNote] = useState("");
+  const [adding, setAdding] = useState(false);
+
+  if (error) return <ErrorBox error={error} onRetry={reload} />;
+  if (!data) return <p className="r-muted">Henter tilganger…</p>;
+  if (!data.enabled) return <section className="r-card"><p>Tilganger er ikke satt opp på serveren ennå.</p></section>;
+
+  const known = new Set(data.connections.map((c) => c.id));
+  const focusIsNewBuiltIn = focus && !known.has(focus) && data.platforms.some((p) => p.id === focus);
+
+  async function saveToken(id, token, extra = {}) {
+    setNote("");
+    try {
+      await api("/api/connections", { method: "PUT", body: { id, token, ...extra } });
+      setNote("Lagret. Mbot kan bruke tilgangen med en gang.");
+      setAdding(false);
+      if (focus) window.history.replaceState(null, "", "/admin");
+      reload();
+    } catch (e) {
+      setNote(`Feil: ${e.message}`);
+    }
+  }
+
+  async function remove(id) {
+    if (!confirm(`Fjerne tilgangen til ${id}? Mbot mister tilgangen med en gang.`)) return;
+    try {
+      await api(`/api/connections?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+      reload();
+    } catch (e) {
+      setNote(`Feil: ${e.message}`);
+    }
+  }
+
+  return (
+    <div className="m-conn">
+      <section className="r-card">
+        <h2>Tilganger</h2>
+        <p className="r-muted">
+          Innlogginger Mbot kan bruke når du ber om det i Signal. Tokens lagres kryptert på serveren og kan aldri
+          leses ut igjen, bare byttes eller fjernes. Mbot nekter å slette ting eller endre hemmeligheter.
+        </p>
+      </section>
+
+      {focusIsNewBuiltIn && (
+        <ConnectionCard
+          conn={{ id: focus, ...data.platforms.find((p) => p.id === focus), ready: false }}
+          open
+          onSave={saveToken}
+        />
+      )}
+      {data.connections.map((c) => (
+        <ConnectionCard key={c.id} conn={c} open={c.id === focus || !c.ready} onSave={saveToken} onRemove={remove} />
+      ))}
+
+      {!adding && (
+        <button className="r-btn" onClick={() => setAdding(true)}>Legg til plattform</button>
+      )}
+      {adding && <AddConnection platforms={data.platforms.filter((p) => !known.has(p.id))} onSave={saveToken} onCancel={() => setAdding(false)} />}
+      {note && <p className="r-muted">{note}</p>}
+      <p className="r-hint">Du kan også legge til nye plattformer fra Signal: skriv f.eks. «koble til Vercel», så sender Mbot deg lenkene.</p>
+    </div>
+  );
+}
+
+function ConnectionCard({ conn, open: startOpen, onSave, onRemove }) {
+  const [open, setOpen] = useState(startOpen);
+  const [token, setToken] = useState("");
+  return (
+    <section className={`r-card m-conn-card ${startOpen ? "m-conn-focus" : ""}`}>
+      <div className="r-toolbar">
+        <div>
+          <h3>{conn.label || conn.id}</h3>
+          <p className="r-muted m-small">
+            {conn.ready ? `Tilkoblet · token ••••${conn.hint ?? ""} · ${fmtTime(conn.updatedAt || conn.createdAt)}` : "Venter på token"}
+            {conn.baseUrl ? ` · ${conn.baseUrl}` : ""}
+          </p>
+        </div>
+        <span className="r-actions">
+          <button className="r-btn r-btn-small" onClick={() => setOpen(!open)}>{conn.ready ? "Bytt token" : "Legg inn token"}</button>
+          {onRemove && <button className="r-btn r-btn-ghost r-btn-small" onClick={() => onRemove(conn.id)}>Fjern</button>}
+        </span>
+      </div>
+      {open && (
+        <form
+          className="r-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            onSave(conn.id, token).then(() => setToken(""));
+          }}
+        >
+          {(conn.tokenUrl || conn.help || conn.notes) && (
+            <ol className="m-steps">
+              <li>
+                {conn.tokenUrl ? (
+                  <a href={conn.tokenUrl} target="_blank" rel="noopener noreferrer">Åpne {conn.label || conn.id} og logg inn</a>
+                ) : (
+                  <>Logg inn på {conn.label || conn.id}</>
+                )}
+                {(conn.help || conn.notes) && <> – {conn.help || conn.notes}</>}
+              </li>
+              <li>Lim inn tokenet her og lagre.</li>
+            </ol>
+          )}
+          <input
+            type="password"
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Lim inn token"
+            value={token}
+            onChange={(e) => setToken(e.target.value)}
+            required
+          />
+          <button className="r-btn r-btn-primary">Lagre</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function AddConnection({ platforms, onSave, onCancel }) {
+  const [choice, setChoice] = useState(platforms[0]?.id ?? "other");
+  const [id, setId] = useState("");
+  const [label, setLabel] = useState("");
+  const [baseUrl, setBaseUrl] = useState("");
+  const [token, setToken] = useState("");
+  const builtIn = platforms.find((p) => p.id === choice);
+
+  return (
+    <section className="r-card">
+      <form
+        className="r-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (builtIn) onSave(builtIn.id, token);
+          else onSave(id.trim().toLowerCase(), token, { label: label.trim() || id.trim(), baseUrl: baseUrl.trim() });
+        }}
+      >
+        <h3>Legg til plattform</h3>
+        <label>
+          Plattform
+          <select value={choice} onChange={(e) => setChoice(e.target.value)}>
+            {platforms.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+            <option value="other">Annen (API med token)</option>
+          </select>
+        </label>
+        {builtIn ? (
+          <p className="r-muted">
+            <a href={builtIn.tokenUrl} target="_blank" rel="noopener noreferrer">Åpne {builtIn.label} og lag et token</a> – {builtIn.help}
+          </p>
+        ) : (
+          <>
+            <label>Kortnavn (f.eks. vercel)<input value={id} onChange={(e) => setId(e.target.value)} pattern="[a-z][a-z0-9-]{1,30}" required /></label>
+            <label>Navn<input value={label} onChange={(e) => setLabel(e.target.value)} /></label>
+            <label>API-adresse (https://…)<input type="url" value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} required /></label>
+          </>
+        )}
+        <label>
+          Token
+          <input type="password" autoComplete="off" spellCheck={false} value={token} onChange={(e) => setToken(e.target.value)} required />
+        </label>
+        <span className="r-actions">
+          <button className="r-btn r-btn-primary">Lagre</button>
+          <button type="button" className="r-btn r-btn-ghost" onClick={onCancel}>Avbryt</button>
+        </span>
+      </form>
+    </section>
   );
 }
 
