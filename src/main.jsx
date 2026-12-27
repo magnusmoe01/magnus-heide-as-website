@@ -5,10 +5,14 @@ import "./index.css";
 
 const Admin = lazy(() => import("./reise/Admin.jsx"));
 const GuestTrip = lazy(() => import("./reise/GuestTrip.jsx"));
+const MbotAdmin = lazy(() => import("./mbot/MbotAdmin.jsx"));
 
 const match = window.location.pathname.replace(/\/+$/, "").match(/^\/reise(?:\/([^/]+))?$/);
+const path = window.location.pathname.replace(/\/+$/, "");
 let page = <App />;
-if (match) {
+if (path === "/admin") {
+  page = <MbotAdmin />;
+} else if (match) {
   page = match[1] ? <GuestTrip code={decodeURIComponent(match[1]).toLowerCase()} /> : <Admin />;
 }
 

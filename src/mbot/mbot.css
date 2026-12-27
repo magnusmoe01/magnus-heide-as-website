@@ -1,0 +1,28 @@
+.m-error { color: #b42318; }
+.m-qr { width: 200px; height: 200px; align-self: center; background: #fff; }
+.m-secret { word-break: break-all; font-size: 0.85rem; }
+.m-who { font-size: 0.85rem; margin-right: 0.5rem; }
+.m-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; }
+.m-grid { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); align-items: start; }
+.m-dl { display: grid; grid-template-columns: max-content 1fr; gap: 0.35rem 1rem; margin: 0 0 1rem; }
+.m-dl dt { color: #666; }
+.m-dl dd { margin: 0; word-break: break-word; }
+.m-check { display: flex; gap: 0.5rem; align-items: center; }
+.m-files { display: grid; gap: 1rem; grid-template-columns: minmax(240px, 1fr) 2fr; align-items: start; }
+@media (max-width: 760px) { .m-files { grid-template-columns: 1fr; } }
+.m-file {
+  display: flex; justify-content: space-between; gap: 0.5rem; width: 100%;
+  padding: 0.45rem 0.5rem; border: 0; border-radius: 6px; background: none;
+  text-align: left; cursor: pointer; font: inherit;
+}
+.m-file:hover { background: rgba(0, 0, 0, 0.05); }
+.m-file-open { background: rgba(0, 0, 0, 0.08); }
+.m-file .r-muted { font-size: 0.8rem; white-space: nowrap; }
+.m-textarea {
+  width: 100%; min-height: 55vh; box-sizing: border-box; resize: vertical;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.9rem; line-height: 1.45;
+}
+.m-log {
+  max-height: 70vh; overflow: auto; margin: 0; padding: 0.75rem; border-radius: 6px;
+  background: #111; color: #ddd; font-size: 0.8rem; line-height: 1.4; white-space: pre-wrap; word-break: break-word;
+}
