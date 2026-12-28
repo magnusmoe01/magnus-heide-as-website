@@ -31,3 +31,31 @@
 .m-conn-focus { outline: 2px solid #2563eb; }
 .m-small { font-size: 0.85rem; margin: 0.2rem 0 0; }
 .m-steps { margin: 0 0 0.5rem; padding-left: 1.2rem; }
+
+/* ---------- Mobil (denne fila lastes bare på /admin) ---------- */
+
+@media (max-width: 760px) {
+  /* Toppmeny: navn og logg ut øverst, fanene på egen rad under. */
+  .r-app .r-nav { flex-wrap: wrap; gap: 4px 12px; padding: 8px 16px; }
+  .r-app .r-nav-right { flex: 1; min-width: 0; justify-content: flex-end; }
+  .m-who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .r-app .r-nav nav { order: 1; flex: 0 0 100%; overflow-x: auto; }
+  .r-app .r-nav nav button { flex: 1 0 auto; min-height: 44px; padding: 6px 8px; white-space: nowrap; }
+
+  /* Minst 16px i skjemafelt, ellers zoomer iOS. */
+  :root .r-app input, :root .r-app select, :root .r-app textarea, :root .r-center input { font-size: 16px; }
+  :root .r-app input:not([type="checkbox"]), :root .r-app select, :root .r-center input { min-height: 44px; }
+  .r-app input[type="checkbox"] { flex-shrink: 0; width: 20px; height: 20px; }
+  .m-check { min-height: 44px; }
+  .r-app .r-btn, .r-center .r-btn { min-width: 44px; min-height: 44px; }
+  .m-steps a, .m-conn .r-form p a { display: inline-block; padding: 11px 0; }
+
+  /* Én kolonne, og lange ord, stier og tokens brytes i stedet for å gjøre siden bredere. */
+  .m-grid, .m-files, .m-conn { grid-template-columns: minmax(0, 1fr); }
+  .r-main { overflow-wrap: anywhere; }
+  .m-dl { grid-template-columns: max-content minmax(0, 1fr); }
+  .r-app .r-toolbar { flex-wrap: wrap; }
+  .r-app .r-toolbar > * { min-width: 0; }
+  .r-app .r-actions { flex-wrap: wrap; }
+  .m-file { flex-wrap: wrap; align-content: center; column-gap: 8px; min-height: 44px; color: inherit; }
+}
