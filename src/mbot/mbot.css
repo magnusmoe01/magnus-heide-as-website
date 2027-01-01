@@ -32,6 +32,43 @@
 .m-small { font-size: 0.85rem; margin: 0.2rem 0 0; }
 .m-steps { margin: 0 0 0.5rem; padding-left: 1.2rem; }
 
+/* ---------- Kjøringer og passkeys ---------- */
+
+.m-offer { margin-bottom: 1rem; }
+.m-offer p { margin: 0 0 0.5rem; }
+.m-passkey { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; }
+.m-runs, .m-runview { max-width: 760px; overflow-wrap: anywhere; }
+.m-run {
+  display: grid; gap: 0.15rem; width: 100%; padding: 0.6rem 0.25rem; border: 0; background: none; color: inherit;
+  border-top: 1px solid var(--border); text-align: left; cursor: pointer; font: inherit;
+}
+.m-runhead { display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.75rem; }
+.m-runview h2.m-run-title { margin: 0; }
+.m-events { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.5rem; margin: 1rem 0; }
+.m-event { padding: 0.5rem 0.75rem; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
+.m-event-input { background: var(--surface-2); margin-left: 2rem; }
+.m-event-tool, .m-event-output, .m-event-status { background: transparent; }
+.m-event-error { background: var(--bad-bg); }
+.m-event-result { border-color: var(--ok); }
+.m-event-head { display: block; font-size: 0.75rem; color: var(--muted); }
+.m-event summary { display: block; cursor: pointer; min-height: 44px; }
+.m-event summary::-webkit-details-marker { display: none; }
+.m-event summary .m-event-head::after { content: " · vis mer ▾"; }
+.m-event details[open] summary .m-event-head::after { content: " · skjul ▴"; }
+.m-preview { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; }
+.m-event details[open] .m-preview { display: none; }
+.m-event-text { white-space: pre-wrap; font-size: 0.95rem; }
+.m-event-tool .m-event-text, .m-event-output .m-event-text, .m-event-tool .m-preview, .m-event-output .m-preview {
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 0.8rem;
+}
+.m-input {
+  position: sticky; bottom: 0; background: var(--bg); border-top: 1px solid var(--border);
+  padding: 0.5rem 0 calc(0.25rem + env(safe-area-inset-bottom));
+}
+.m-input div { display: flex; gap: 0.5rem; align-items: flex-end; }
+.m-input p { margin: 0.25rem 0 0; }
+.r-main:has(.m-runview) { margin-bottom: 0; }
+
 /* ---------- Mobil (denne fila lastes bare på /admin) ---------- */
 
 @media (max-width: 760px) {
