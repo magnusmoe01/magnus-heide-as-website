@@ -1,13 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { initializeApp } from "firebase/app";
-import {
-  browserSessionPersistence,
-  getAuth,
-  onAuthStateChanged,
-  setPersistence,
-  signInWithEmailAndPassword,
-  signOut as firebaseSignOut,
-} from "firebase/auth";
+import { onAuthStateChanged, signInWithEmailAndPassword } from "firebase/auth";
+import { api, auth, clearSession, hasSession, isPasskeySession, onSessionEnd, ready, saveSession, signOut } from "./api";
+import { PasskeyList, PasskeyLoginButton, PasskeyOffer } from "./Passkeys";
+import { RunList, RunView } from "./Runs";
 import { usePageMeta } from "../reise/ui";
 import "../reise/reise.css";
 import "./mbot.css";
@@ -15,80 +10,42 @@ import "./mbot.css";
 /**
  * /admin – administrerer Mbot.
  * Innlogging i to steg: e-post og passord (Firebase), deretter en engangskode fra en autentiseringsapp
- * som Mbot-serveren selv sjekker. Serveren godtar bare én bestemt Firebase-bruker, så siden selv
+ * som Mbot-serveren selv sjekker. Deretter kan man sette opp en passkey (Face ID) og logge inn med bare den.
+ * Serveren godtar bare én bestemt Firebase-bruker, så siden selv
  * inneholder ingen hemmeligheter (Firebase-oppsettet under er offentlig av natur).
  */
 
-const firebaseApp = initializeApp({
-  apiKey: "AIzaSyBfPpXx0kxuFsaLM_CTnl5YWgpHYupquCk",
-  authDomain: "magnusheide-admin.firebaseapp.com",
-  projectId: "magnusheide-admin",
-  appId: "1:419209093759:web:32c49b09d5dcfb3b20d54a",
-});
-const auth = getAuth(firebaseApp);
-// Innloggingen varer bare så lenge fanen er åpen.
-const ready = setPersistence(auth, browserSessionPersistence);
-
-const API = (import.meta.env.VITE_MBOT_API_URL || "https://mbot-xak38g.fly.dev").replace(/\/+$/, "");
 const IDLE_LIMIT_MS = 30 * 60 * 1000; // logger ut etter 30 min uten aktivitet
-const SESSION_KEY = "mbot-admin-session";
-
-let onNeedCode = () => {};
-
-async function signOut() {
-  sessionStorage.removeItem(SESSION_KEY);
-  await firebaseSignOut(auth);
-}
-
-async function api(path, { method = "GET", body } = {}) {
-  const user = auth.currentUser;
-  if (!user) throw new Error("Ikke innlogget.");
-  const headers = { authorization: `Bearer ${await user.getIdToken()}` };
-  const session = sessionStorage.getItem(SESSION_KEY);
-  if (session) headers["x-mbot-session"] = session;
-  if (body) headers["content-type"] = "application/json";
-  const res = await fetch(`${API}${path}`, {
-    method,
-    headers,
-    body: body ? JSON.stringify(body) : undefined,
-    credentials: "omit",
-    referrerPolicy: "no-referrer",
-  });
-  const json = await res.json().catch(() => ({}));
-  if (res.status === 401 && json.needCode) {
-    sessionStorage.removeItem(SESSION_KEY);
-    onNeedCode();
-  }
-  if (!res.ok) throw new Error(json.error || `Feil ${res.status}`);
-  return json;
-}
 
 export default function MbotAdmin() {
   usePageMeta("Mbot – admin");
   const [user, setUser] = useState(undefined);
-  const [hasSession, setHasSession] = useState(() => !!sessionStorage.getItem(SESSION_KEY));
+  const [session, setSession] = useState(hasSession);
+  const passkey = session && isPasskeySession();
 
   useEffect(() => {
-    onNeedCode = () => setHasSession(false);
+    onSessionEnd(() => setSession(false));
     let unsub = () => {};
     ready.finally(() => {
       unsub = onAuthStateChanged(auth, (u) => {
         setUser(u);
-        if (!u) {
-          sessionStorage.removeItem(SESSION_KEY);
-          setHasSession(false);
+        if (!u && !isPasskeySession()) {
+          clearSession();
+          setSession(false);
         }
       });
     });
     return () => unsub();
   }, []);
 
-  useIdleSignOut(!!user);
+  useIdleSignOut(!!user || passkey);
 
-  if (user === undefined) return null;
-  if (!user) return <Login />;
-  if (!hasSession) return <CodeStep onDone={() => setHasSession(true)} />;
-  return <Dashboard email={user.email} />;
+  if (!passkey) {
+    if (user === undefined) return null;
+    if (!user) return <Login onDone={() => setSession(true)} />;
+    if (!session) return <CodeStep onDone={() => setSession(true)} />;
+  }
+  return <Dashboard email={user?.email} />;
 }
 
 function useIdleSignOut(active) {
@@ -109,7 +66,7 @@ function useIdleSignOut(active) {
   }, [active]);
 }
 
-function Login() {
+function Login({ onDone }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState("");
@@ -150,6 +107,7 @@ function Login() {
         <button className="r-btn r-btn-primary" disabled={busy}>
           {busy ? "Logger inn…" : "Logg inn"}
         </button>
+        <PasskeyLoginButton onDone={onDone} />
       </form>
     </main>
   );
@@ -166,7 +124,7 @@ function CodeStep({ onDone }) {
     setError("");
     try {
       const { session } = await api("/api/login", { method: "POST", body: { code: code.replace(/\s/g, "") } });
-      sessionStorage.setItem(SESSION_KEY, session);
+      saveSession(session);
       onDone();
     } catch (err) {
       setError(err.message === "wrong code" ? "Feil kode. Prøv igjen." : err.message);
@@ -197,6 +155,7 @@ function CodeStep({ onDone }) {
         <button className="r-btn r-btn-primary" disabled={busy}>
           {busy ? "Sjekker…" : "Bekreft"}
         </button>
+        <PasskeyLoginButton onDone={onDone} />
         <button type="button" className="r-btn r-btn-ghost" onClick={signOut}>
           Logg ut
         </button>
@@ -207,22 +166,48 @@ function CodeStep({ onDone }) {
 
 const TABS = [
   ["status", "Oversikt"],
+  ["runs", "Kjøringer"],
   ["connections", "Tilganger"],
   ["files", "Minne og filer"],
   ["logs", "Logg"],
+  ["passkeys", "Face ID"],
 ];
 
 const connectParam = () => new URLSearchParams(window.location.search).get("connect") || "";
+const runParam = () => new URLSearchParams(window.location.search).get("run") || "";
 
 function Dashboard({ email }) {
-  const [tab, setTab] = useState(() => (connectParam() ? "connections" : "status"));
+  const [tab, setTab] = useState(() => (runParam() ? "runs" : connectParam() ? "connections" : "status"));
+  const [run, setRun] = useState(runParam);
+
+  useEffect(() => {
+    const onPop = () => {
+      setRun(runParam());
+      if (runParam()) setTab("runs");
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  function openRun(id) {
+    window.history.pushState(null, "", id ? `/admin?run=${encodeURIComponent(id)}` : "/admin");
+    setRun(id);
+    window.scrollTo(0, 0);
+  }
   return (
     <div className="r-app">
       <header className="r-nav">
         <span className="r-brand">Mbot</span>
         <nav>
           {TABS.map(([id, label]) => (
-            <button key={id} className={tab === id ? "r-active" : ""} onClick={() => setTab(id)}>
+            <button
+              key={id}
+              className={tab === id ? "r-active" : ""}
+              onClick={() => {
+                if (run) openRun("");
+                setTab(id);
+              }}
+            >
               {label}
             </button>
           ))}
@@ -235,10 +220,13 @@ function Dashboard({ email }) {
         </span>
       </header>
       <main className="r-main">
+        <PasskeyOffer />
+        {tab === "runs" && (run ? <RunView key={run} id={run} onBack={() => openRun("")} /> : <RunList onOpen={openRun} />)}
         {tab === "status" && <Status />}
         {tab === "connections" && <Connections focus={connectParam()} />}
         {tab === "files" && <Files />}
         {tab === "logs" && <Logs />}
+        {tab === "passkeys" && <PasskeyList />}
       </main>
     </div>
   );
